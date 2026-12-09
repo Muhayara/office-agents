@@ -1,12 +1,14 @@
+import { FloorCollision } from './floorCollision';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { type AgentStatus, type AgentView, type Lang, roleLabel } from '@office/shared';
+import { type AvatarConfig, type AgentAppearances, type AgentStatus, type AgentView, type Lang, roleLabel } from '@office/shared';
 import { OFFICE_ZONES } from '../isometric/coords';
 import type { WorldFeed, WorldView } from '../state/worldFeed';
 import {
+  AVATAR_SEPARATION, visitorStepFraction,
   MEETING_STATES,
   atDeskState,
   boardroom as boardroomSpots,
@@ -82,7 +84,10 @@ import { buildStudioContent } from './rooms/studioContent';
 import { buildFocusPods } from './rooms/focusPods';
 import { buildAccessHub } from './rooms/accessHub';
 import { V2Avatar, type AgentAvatar } from './avatar/agentAvatar';
+import { spawnLobbyExplorer } from './avatar/lobbyExplorer';
 import { createAvatarShared } from './avatar/rig';
+import { agentAvatarConfig } from './avatar/agentLooks';
+import { createStudioPreview, type StudioPreview } from './avatar/studioPreview';
 import { createV1Shared, V1Avatar } from './avatar/rigV1';
 import { allSeats, seatCalibAt, seatKindFor, type SeatKind } from './avatar/seats';
 import { chooseLook, type LookTarget, type LookWorld } from './avatar/lookAt';
@@ -146,6 +151,12 @@ interface IsometricOfficeStageProps {
   headBob?: boolean;
   /** F3: lapisan HUD milik App (panel Mata Agen & subtitle) di atas kanvas. */
   overlay?: React.ReactNode;
+  explorer?: AvatarConfig | null;
+  firstPerson?: boolean;
+  employeeAccess?: boolean;
+  studio?: boolean;
+  studioPreview?: StudioPreview;
+  agentAppearances?: AgentAppearances;
 }
 
 /** Ruangan navigasi yang GLB-nya dimuat di gelombang 1 (bingkai kamera awal). Sisanya gelombang 2. */
@@ -221,7 +232,22 @@ export function IsometricOfficeStage({
   onEyeInfo,
   headBob = true,
   overlay,
+  explorer, firstPerson = false, employeeAccess = false,
+  studio: studioMode = false,
+  studioPreview,
+  agentAppearances,
 }: IsometricOfficeStageProps) {
+  const accessRef = useRef(employeeAccess);
+  useEffect(() => { accessRef.current = employeeAccess; }, [employeeAccess]);
+  const explorerRef = useRef(explorer);
+  const firstPersonRef = useRef(firstPerson);
+  useEffect(() => { explorerRef.current = explorer; firstPersonRef.current = firstPerson; }, [explorer, firstPerson]);
+  const studioRef = useRef(studioMode);
+  const previewRef = useRef(studioPreview);
+  const appearancesRef = useRef(agentAppearances);
+  useEffect(() => { studioRef.current = studioMode; }, [studioMode]);
+  useEffect(() => { previewRef.current = studioPreview; }, [studioPreview]);
+  useEffect(() => { appearancesRef.current = agentAppearances; }, [agentAppearances]);
   const containerRef = useRef<HTMLDivElement>(null);
   const qualityRef = useRef<GraphicsQuality>(quality);
   const applyQualityRef = useRef<((q: GraphicsQuality) => void) | null>(null);
@@ -482,7 +508,9 @@ export function IsometricOfficeStage({
       const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
       if (ric) ric(open, { timeout: 1500 }); else window.setTimeout(open, 300);
     };
+    const dirtyRooms = new Set<string>();
     const finishGlb = (t: GlbTemplate) => {
+      for (const room of t.rooms) dirtyRooms.add(room);
       t.state = 'done';
       pumpGlb();
       maybeOpenWave2();
@@ -651,6 +679,48 @@ export function IsometricOfficeStage({
       studio: worldZone(studio.group, -ROOM_STUDIO.halfX, ROOM_STUDIO.halfX, -ROOM_STUDIO.halfZ, ROOM_STUDIO.halfZ),
       focus: worldZone(focusPods.group, -ROOM_FOCUS.halfX, ROOM_FOCUS.halfX, -ROOM_FOCUS.halfZ, ROOM_FOCUS.halfZ),
       access: worldZone(accessHub.group, -ROOM_ACCESS.halfX, ROOM_ACCESS.halfX, -ROOM_ACCESS.halfZ, ROOM_ACCESS.halfZ),
+    };
+    const roomRoots: Record<string, THREE.Object3D> = {main:main.group,bus:bus.group,foyer:foyer.group,boardroom:board.group,manager:manager.group,pantry:pantry.group,lobby:lobby.group,lounge:lounge.group,server:server.group,commons:commons.group,garden:garden.group,workshop:workshop.group,infowall:infoWall.group,collabpods:collabPods.group,studio:studio.group,focus:focusPods.group,access:accessHub.group};
+    const collision = new FloorCollision(Object.values(zones));
+    for (const room of Object.keys(roomRoots)) dirtyRooms.add(room);
+    const collisionZone = (room: string) => zones[(room === 'boardroom' ? 'board' : room) as keyof typeof zones];
+    let activeBakeRoom: string | undefined;
+    let bakeScheduled = false;
+    let baking: Generator<void> | null = null;
+    const scheduleBake = () => {
+      if (bakeScheduled || (!baking && !dirtyRooms.size)) return;
+      bakeScheduled = true;
+      const bake = () => {
+        bakeScheduled = false;
+        if (disposed) return;
+        const until = performance.now() + 5;
+        do {
+          if (!baking) {
+            const room = dirtyRooms.values().next().value;
+            if (!room) break;
+            dirtyRooms.delete(room);
+            if (roomRoots[room]) {
+              activeBakeRoom = room;
+              baking = collision.bakeSteps(roomRoots[room]);
+            }
+          }
+          if (baking?.next().done) { baking = null; activeBakeRoom = undefined; }
+        } while (performance.now() < until);
+        scheduleBake();
+      };
+      if (window.requestIdleCallback) window.requestIdleCallback(bake,{timeout:150});
+      else window.setTimeout(bake,0);
+    };
+    let collisionOverlay: ReturnType<FloorCollision['overlay']> | null = null;
+    const debugCollision = (show: boolean) => {
+      if (collisionOverlay) {
+        collisionOverlay.removeFromParent();
+        collisionOverlay.geometry.dispose();
+        collisionOverlay.material.map?.dispose();
+        collisionOverlay.material.dispose();
+        collisionOverlay = null;
+      }
+      if (show) { collisionOverlay = collision.overlay(); scene.add(collisionOverlay); }
     };
     // Free Cam di dalam tapak ini & di bawah tinggi dinding = mode jalan kaki (dinding utuh).
     fader.setWalkZones(Object.values(zones), WALL_HEIGHT);
@@ -936,6 +1006,7 @@ export function IsometricOfficeStage({
       };
       fill(deskSlots, deskT);
       fill(chairSlots, chairT);
+      dirtyRooms.add('main');
     };
 
     // ================================================================
@@ -943,6 +1014,25 @@ export function IsometricOfficeStage({
     // kepala menoleh, seragam Navy Tech. `?rig=v1` = avatar chibi lama (perbandingan selama migrasi).
     // ================================================================
     const v2Shared = createAvatarShared();
+    let previewScene: ReturnType<typeof createStudioPreview> | null = null;
+    let player: ReturnType<typeof spawnLobbyExplorer> | null = null;
+    let showingStudio = false;
+    let previousAppearances: AgentAppearances | undefined;
+    const applyAppearances = () => {
+      const next = appearancesRef.current;
+      if (previousAppearances === next) return;
+      for (const agent of initAgents) {
+        const av = meshMap.get(agent.id)?.av;
+        if (!(av instanceof V2Avatar)) continue;
+        const base = agentAvatarConfig(agent.id, agent.name);
+        const config = { ...base, ...next?.[agent.id] };
+        const current = av.rig.config;
+        if (current.skin !== config.skin || current.hair !== config.hair || current.hairColor !== config.hairColor) {
+          av.rig.setConfig(config);
+        }
+      }
+      previousAppearances = next;
+    };
     const v1Shared = RIG_VERSION === 1 ? createV1Shared() : null;
     const agentIdx = new Map(initAgents.map((a, i) => [a.id, i] as const));
 
@@ -1116,11 +1206,13 @@ export function IsometricOfficeStage({
       return null;
     };
     const onPointerDown = (ev: PointerEvent) => {
+      if (studioRef.current || explorerRef.current) return;
       downX = ev.clientX; downY = ev.clientY;
       // F3: seret di mode mata = lirik (yaw ±60°, pitch ±35°).
       if (eye.phase === 'on') { eye.glanceStart(); glanceX = ev.clientX; glanceY = ev.clientY; }
     };
     const onPointerUp = (ev: PointerEvent) => {
+      if (studioRef.current || explorerRef.current) return;
       if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) return;
       const id = pickAgent(ev.clientX, ev.clientY);
       if (id) onSelectRef.current(id);
@@ -1133,6 +1225,7 @@ export function IsometricOfficeStage({
     const onGlanceUp = () => eye.glanceEnd();
     /** F3: klik ganda pada agen = masuk Mata Agen. */
     const onDblClick = (ev: MouseEvent) => {
+      if (studioRef.current || explorerRef.current) return;
       const id = pickAgent(ev.clientX, ev.clientY);
       if (id) enterEye(id);
     };
@@ -1148,14 +1241,16 @@ export function IsometricOfficeStage({
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth, h = container.clientHeight;
-      if (w === 0 || h === 0) return;
+      if (w === 0 || h === 0 || (w === viewW && h === viewH)) return;
       viewW = w;
       viewH = h;
       renderer.setSize(w, h);
       cam.resize(w, h);
+      previewScene?.resize(w, h);
       cam.poke();
     };
-    window.addEventListener('resize', handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
 
     // ================================================================
     // RENDERER DUNIA (F2): keadaan agen dari WorldFeed — sutradara di server (live, sama untuk semua
@@ -1194,6 +1289,13 @@ export function IsometricOfficeStage({
     const applyAgent = (f: AgentFrame, refs: AgentMeshRefs, t: number, dt: number) => {
       const av = refs.av;
       if (!av) return;
+      // Snapshot yang masih dalam buffer bisa tiba setelah pemain melangkah.
+      if (player && f.vis && av.group.visible) {
+        const previous = av.group.position;
+        const fraction = visitorStepFraction(previous, f, player.rig.group.position, AVATAR_SEPARATION + 0.0001);
+        if (fraction < 1) f = { ...f, x: previous.x + fraction * (f.x - previous.x),
+          z: previous.z + fraction * (f.z - previous.z), gateWait: true };
+      }
       const idx = agentIdx.get(f.id) ?? 0;
       const kind = seatKindFor(f, roomOfAgent.get(f.id) ?? '');
       const seat = kind ? seatCalibAt(kind, f.x, f.z, worldSpots) : null;
@@ -1293,13 +1395,18 @@ export function IsometricOfficeStage({
       // Pintu otomatis (sensor gerak), LED rak & layar NOC.
       const agentPts: Pt[] = [];
       for (const r of meshMap.values()) if (r.av?.group.visible) agentPts.push({ x: r.av.group.position.x, z: r.av.group.position.z });
-      lobby.update(dt, agentPts);
-      server.update(globalTime, dt, agentPts, roomInView(roomBoxes.server));
-      garden.update(globalTime, dt, agentPts);
+      const pending = player && feedRef.current?.pendingAgentPositions?.();
+      collision.agents = pending ? agentPts.concat(pending) : agentPts;
+      const visitors = player ? [...agentPts, player.rig.group.position] : agentPts;
+      collision.restricted = accessRef.current ? [] : [zones.manager,zones.server,
+        ...(v.props.onAir ? [zones.studio] : []), ...(v.props.meeting ? [zones.board] : [])];
+      lobby.update(dt, visitors);
+      server.update(globalTime, dt, accessRef.current ? visitors : agentPts, roomInView(roomBoxes.server));
+      garden.update(globalTime, dt, visitors);
       workshop.update(globalTime);
       collabPods.setOccupancy(v.props.pods);
-      focusPods.update(dt, agentPts);
-      accessHub.update(dt, agentPts);
+      focusPods.update(dt, visitors);
+      accessHub.update(dt, visitors);
       focusPods.setBusy(v.props.focus);
       studio.setOnAir(v.props.onAir);
       accessHub.setLiftCalled(v.props.liftCalled);
@@ -1434,7 +1541,20 @@ export function IsometricOfficeStage({
         dimEl.style.display = dv > 0 ? 'block' : 'none';
         dimEl.style.opacity = String(dv);
       }
-      const camera = cam.active();
+      if (player) {
+        collision.updateLeaves();
+        const correction = feedRef.current?.takeVisitorCorrection?.();
+        const position = player.rig.group.position;
+        if (correction) collision.move(position, correction.x - position.x, correction.z - position.z);
+        if (correction === null) {
+          // Posisi awal sudah terisi ketika pesan spawn tiba di server.
+          const free = collision.spawn(lobby.spawnWorld());
+          if (free) position.set(free.x, 0, free.z);
+        }
+      }
+      player?.update(dt, firstPersonRef.current, viewW / viewH);
+      if (player) feedRef.current?.setVisitor(player.rig.group.position);
+      const camera = player?.camera ?? cam.active();
       // F3: beacon status melayang setinggi mata agen yang duduk — di mode mata, beacon dalam 3,5 m (dan milik
       // agen yang diikuti) disembunyikan supaya tidak menutupi pandangan.
       if (eye.viewing || beaconsHiddenForEye) {
@@ -1452,6 +1572,7 @@ export function IsometricOfficeStage({
       fader.update(camera, dt);
       contactShadows.update();
       cam.focusPoint(focusTmp);
+      if (player) focusTmp.copy(player.rig.group.position);
       lightPools.update(focusTmp, dt);
       if (renderer.shadowMap.enabled) fitSunToView(camera, eye.viewing ? 14 : 45);
 
@@ -1472,6 +1593,7 @@ export function IsometricOfficeStage({
         const refs = meshMap.get(agentId);
         let shown = false;
         if (anim && refs?.av && anim.bubble && anim.bubbleT > 0 && refs.av.group.visible && agentId !== eyeId
+          && (!player || (camera.position.distanceTo(refs.av.bubbleAnchor(tempVec)) <= 12 && !collision.opaqueBetween(camera.position,tempVec)))
           && (!eyeId || bubbleSeenFromEye(agentId, refs.av.bubbleAnchor(tempVec), camera))) {
           refs.av.bubbleAnchor(tempVec);
           tempVec.project(camera);
@@ -1520,12 +1642,53 @@ export function IsometricOfficeStage({
     const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
       if (renderPaused) return;
+      scheduleBake();
+      const studioOpen = studioRef.current;
+      if (studioOpen !== showingStudio) {
+        showingStudio = studioOpen;
+        cam.setInputEnabled(!studioOpen);
+        nextFrameAt = 0;
+        if (studioOpen) {
+          dropEye();
+          emitEyeInfo();
+          dimEl.style.display = 'none';
+          dimShown = -1;
+          previewScene ??= createStudioPreview(scene.environment, v2Shared);
+          previewScene.resize(viewW, viewH);
+        }
+      }
       const spec = QUALITY[quality];
-      const interval = 1000 / targetFps(spec);
+      const interval = 1000 / (studioOpen ? 30 : targetFps(spec));
       if (now < nextFrameAt - 2) return;
       nextFrameAt = now - nextFrameAt > interval ? now + interval : nextFrameAt + interval;
       const t0 = performance.now();
       const dt = Math.min(clock.getDelta(), 0.1);
+      if (studioOpen) {
+        previewScene?.render(renderer, previewRef.current ?? null, dt, motionQuery?.matches ?? false);
+        return;
+      }
+      const profile = explorerRef.current;
+      if (player && player.rig.config !== profile) {
+        feedRef.current?.setVisitor(null);
+        player.dispose();
+        player = null;
+        cam.setInputEnabled(true);
+      }
+      if (profile) {
+        collision.unready = Array.from(dirtyRooms, collisionZone).filter(Boolean);
+        if (activeBakeRoom) collision.unready.push(collisionZone(activeBakeRoom));
+      } else if (collision.unready.length) collision.unready = [];
+      if (profile && !player && !dirtyRooms.has('lobby') && activeBakeRoom !== 'lobby') {
+        const spawn = lobby.spawnWorld();
+        collision.updateLeaves();
+        const free = collision.spawn(spawn);
+        if (!free) { step(dt); renderFrame(dt); return; }
+        dropEye();
+        cam.setInputEnabled(false);
+        player = spawnLobbyExplorer(profile, { ...spawn,...free }, v2Shared, renderer.domElement, collision);
+        floor1.add(player.rig.group);
+      }
+      applyAppearances();
       step(dt);
       renderFrame(dt);
       frameMsAvg += (performance.now() - t0 - frameMsAvg) * 0.1;
@@ -1742,6 +1905,18 @@ export function IsometricOfficeStage({
         }));
       };
       win.__officeStageDebug = {
+        collision: debugCollision,
+        collisionMap: () => ({
+          collision, zones, pending: dirtyRooms.size + Number(Boolean(baking)), spawn: lobby.spawnWorld(),
+          tickDoors(dt: number, points: Pt[]) {
+            lobby.update(dt, points);
+            garden.update(globalTime, dt, points);
+            focusPods.update(dt, points);
+            accessHub.update(dt, points);
+            server.update(globalTime, dt, points, false);
+            collision.updateLeaves();
+          },
+        }),
         /** Metrik performa terukur (rencana-optimasi-performa-3d.md Task 1). */
         perf: () => {
           const info = renderer.info;
@@ -1991,7 +2166,7 @@ export function IsometricOfficeStage({
         delete win.__officeStage;
         delete win.__officeStageDebug;
       }
-      window.removeEventListener('resize', handleResize);
+      resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -2012,6 +2187,10 @@ export function IsometricOfficeStage({
       for (const v of Object.values(deskShared)) v.dispose();
       f1Clear();
       for (const r of meshMap.values()) r.av?.dispose();
+      debugCollision(false);
+      if (player) feedRef.current?.setVisitor(null);
+      player?.dispose();
+      previewScene?.dispose();
       v2Shared.dispose();
       v1Shared?.dispose();
       scene.environment?.dispose();
@@ -2027,7 +2206,7 @@ export function IsometricOfficeStage({
 
   return (
     <section
-      aria-label={t('Panggung Ruang Kantor 3D Three.js', '3D Three.js Office Stage')}
+      aria-label={studioMode ? 'Pratinjau avatar 3D' : t('Panggung Ruang Kantor 3D Three.js', '3D Three.js Office Stage')}
       style={{
         position: 'relative',
         display: 'flex',
@@ -2049,11 +2228,12 @@ export function IsometricOfficeStage({
             position: 'absolute',
             top: 0, left: 0, right: 0, bottom: 0,
             pointerEvents: 'none',
+            display: studioMode ? 'none' : undefined,
             zIndex: 5,
             overflow: 'hidden',
           }}
         />
-        {camMode === 'eye' && eyeHint && (
+        {!studioMode && !explorer && camMode === 'eye' && eyeHint && (
           <div
             className="mono"
             style={{
@@ -2068,7 +2248,7 @@ export function IsometricOfficeStage({
           </div>
         )}
         {overlay}
-        {camMode === 'free' && (
+        {!studioMode && !explorer && camMode === 'free' && (
           <div
             className="mono"
             style={{
@@ -2092,7 +2272,7 @@ export function IsometricOfficeStage({
         style={{
           position: 'absolute',
           bottom: 14, left: 16,
-          display: camMode === 'eye' ? 'none' : 'flex', gap: 12,
+          display: studioMode || explorer || camMode === 'eye' ? 'none' : 'flex', gap: 12,
           padding: '8px 12px',
           // Tanpa backdrop-filter: blur di atas kanvas WebGL dihitung ulang setiap frame.
           background: 'rgba(15, 26, 31, 0.92)',

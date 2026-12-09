@@ -113,6 +113,54 @@ function wsConnect(
   });
 }
 
+describe('Avatar Studio (F5)', () => {
+  const avatar = {
+    v: 1, body: 'netral', height: 1, skin: 3, hair: 'hijab', hairColor: 4,
+    top: 'blazer', topColor: 2, innerColor: 1, bottom: 'rok', bottomColor: 0,
+    shoes: 'pantofel', shoesColor: 0, acc: { glasses: false, headphones: false, lanyard: true, tie: false },
+    name: '  Nara Dewi  ',
+  };
+
+  it('memvalidasi profil CEO dan memuatnya kembali dengan sesi baru', async () => {
+    const { port } = await setup();
+    const profile = '/api/me/avatar';
+    const ceo = await loginCookie(port, CEO);
+    const viewer = await loginCookie(port, VIEWER);
+    const put = (cookie: string, data: unknown, type = 'application/json') => rawRequest(port, {
+      method: 'PUT', path: profile, headers: { Cookie: cookie, 'Content-Type': type }, body: JSON.stringify(data),
+    });
+    expect((await rawRequest(port, { path: profile })).status).toBe(401);
+    expect((await rawRequest(port, { path: profile, headers: { Cookie: viewer } })).status).toBe(403);
+    expect((await put(viewer, avatar)).status).toBe(403);
+    expect(JSON.parse((await rawRequest(port, { path: profile, headers: { Cookie: ceo } })).body)).toEqual({ avatar: null });
+    expect((await put(ceo, avatar, 'text/plain')).status).toBe(415);
+    expect((await put(ceo, { ...avatar, name: 'a'.repeat(2048) })).status).toBe(413);
+    expect((await put(ceo, { ...avatar, name: '<b>Nara</b>' })).status).toBe(400);
+    expect((await put(ceo, { ...avatar, hairColor: 8 })).status).toBe(400);
+    expect((await put(ceo, avatar)).status).toBe(200);
+    await rawRequest(port, { method: 'DELETE', path: '/api/session', headers: { Cookie: ceo } });
+    const cookie = await loginCookie(port, CEO);
+    expect(JSON.parse((await rawRequest(port, { path: profile, headers: { Cookie: cookie } })).body))
+      .toEqual({ avatar: { ...avatar, name: 'Nara Dewi' } });
+  });
+
+  it('hanya CEO dapat menyimpan rambut dan kulit agen yang terdaftar', async () => {
+    const { port } = await setup();
+    const path = '/api/avatar/agents';
+    const appearance = { skin: 7, hair: 'ikal', hairColor: 2 };
+    const agents = { raka: appearance };
+    const put = (token: string, data: unknown) => rawRequest(port, {
+      method: 'PUT', path, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    expect((await put(VIEWER, agents)).status).toBe(403);
+    expect((await put(CEO, { unknown: appearance })).status).toBe(400);
+    expect((await put(CEO, { raka: { ...appearance, top: 'hoodie' } })).status).toBe(400);
+    expect((await put(CEO, agents)).status).toBe(200);
+    expect(JSON.parse((await rawRequest(port, { path })).body)).toEqual({ agents });
+  });
+});
+
 describe('HTTP/WS/MCP hardening (P0)', () => {
   it('menolak akses tanpa login, Origin asing, dan Host asing (DNS rebinding)', async () => {
     const { port } = await setup();

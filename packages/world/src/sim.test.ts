@@ -96,6 +96,40 @@ describe('@office/world WorldSim (F2)', () => {
     expect(bima.bubbleReal).toBe(true);
   });
 
+  it('agen mengosongkan pintu Ruang Kerja dan melanjutkan perjalanan ketika pemain lewat', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    sim.setStatus('bima', 'working');
+    run(sim, 1);
+    const bima = () => sim.frame().agents.find(a => a.id === 'bima')!;
+    const visitor = { x: 3.25, z: 5.15 };
+    sim.setVisitors([visitor]);
+    sim.setStatus('bima', 'offline');
+    let yielded = false;
+    run(sim, 20, 0.05, () => {
+      const agent = bima();
+      if (!agent.vis) return;
+      expect(Math.hypot(agent.x - visitor.x, agent.z - visitor.z)).toBeGreaterThanOrEqual(0.5);
+      if (agent.gateWait && agent.x > 4.8 && agent.z < 4.3) yielded = true;
+    });
+    expect(yielded).toBe(true);
+    expect(bima().state).toBe('walk_out_to_lobby');
+
+    sim.setVisitors([{ x: 3.25, z: 2.6 }]);
+    run(sim, 20);
+    expect(bima().state).toBe('away');
+  });
+
+  it('langkah pemain yang terlambat tidak dapat melewati agen di server', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    const agent = sim.frame().agents.find(a => a.id === 'bima')!;
+    const from = { x: agent.x - 0.8, z: agent.z };
+    const target = { x: agent.x + 1, z: agent.z };
+    const accepted = sim.acceptVisitor(from, target)!;
+    expect(accepted.x).toBeCloseTo(agent.x - 0.5, 2);
+    expect(sim.acceptVisitor(null, agent)).toBeNull();
+    expect(sim.acceptVisitor(accepted, from)).toEqual(from);
+  });
+
   it('kabel: hello + frame delta merekonstruksi posisi; publik tidak menerima ucapan asli / topik rapat', () => {
     const sim = new WorldSim({ agents: AGENTS, seed: 11, live: true });
     for (const ag of AGENTS) sim.setStatus(ag.id, 'idle');

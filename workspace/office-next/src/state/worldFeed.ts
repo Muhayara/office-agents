@@ -8,7 +8,7 @@
  */
 import {
   WorldSim, decodeAgent, decodeRigs, parseWorldMsg,
-  type AgentFrame, type DecodedAgent, type WorldAgentInfo, type WorldProps, type WorldServerMsg,
+  type Pt, type AgentFrame, type DecodedAgent, type WorldAgentInfo, type WorldProps, type WorldServerMsg,
 } from '@office/world';
 
 export interface RigView { pull: number; swivel: number }
@@ -30,6 +30,10 @@ export interface WorldFeed {
   readonly sim?: WorldSim;
   /** Dipanggil sekali per frame render. */
   sample(dt: number): WorldView | null;
+  setVisitor(position: Pt | null): void;
+  /** Posisi jaringan yang sudah diterima namun belum ditampilkan oleh interpolasi. */
+  pendingAgentPositions?(): Pt[];
+  takeVisitorCorrection?(): Pt | null | undefined;
   status(): FeedStatus;
   /** Selisih jam server − jam lokal (ms), hanya `net`. */
   clockOffsetMs(): number;
@@ -60,6 +64,7 @@ export class LocalWorldFeed implements WorldFeed {
     const f = this.sim.frame();
     return { time: f.time, live: false, agents: f.agents, rigs: f.rigs.map((r) => ({ pull: r.pull, swivel: r.swivelAngle })), props: f.props };
   }
+  setVisitor(position: Pt | null) { this.sim.setVisitors(position ? [position] : []); }
   dispose() {}
 }
 
@@ -114,10 +119,22 @@ export class NetWorldFeed implements WorldFeed {
     ws.onmessage = (ev) => {
       let raw: unknown;
       try { raw = JSON.parse(String(ev.data)); } catch { return; }
+      if (raw && typeof raw === 'object' && 't' in raw && raw.t === 'visitor-correction' && 'position' in raw) {
+        const p = raw.position;
+        if (!this.lastVisitor) return;
+        if (p === null) this.correction = null;
+        else if (typeof p === 'object' && 'x' in p && typeof p.x === 'number' && Number.isFinite(p.x)
+          && 'z' in p && typeof p.z === 'number' && Number.isFinite(p.z)) {
+          this.correction = { x: p.x, z: p.z };
+        }
+        return;
+      }
       const msg = parseWorldMsg(raw);
       if (msg) this.onMessage(msg);
     };
     ws.onopen = () => {
+      this.correction = undefined;
+      this.lastVisitor = null;
       this.retryMs = 1000;
       this.pingsSent = 0;
       this.ping();
@@ -137,6 +154,41 @@ export class NetWorldFeed implements WorldFeed {
       this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, 8000);
     };
+  }
+
+  private correction: Pt | null | undefined;
+  takeVisitorCorrection() {
+    const correction = this.correction;
+    this.correction = undefined;
+    return correction;
+  }
+
+  private lastVisitor: Pt | null = null;
+  private lastVisitorAt = -Infinity;
+
+  setVisitor(position: Pt | null) {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    if (!position) {
+      this.correction = undefined;
+      if (this.lastVisitor) this.ws.send(JSON.stringify({ t: 'visitor-exit' }));
+      this.lastVisitor = null;
+      return;
+    }
+    const now = performance.now();
+    const moved = this.lastVisitor?.x !== position.x || this.lastVisitor.z !== position.z;
+    if (this.lastVisitor && now - this.lastVisitorAt < (moved ? 50 : 500)) return;
+    this.ws.send(JSON.stringify({ t: 'visitor', x: position.x, z: position.z }));
+    this.lastVisitor = { x: position.x, z: position.z };
+    this.lastVisitorAt = now;
+  }
+
+  pendingAgentPositions(): Pt[] {
+    const points: Pt[] = [];
+    // sample() sudah membuang sampel lama; indeks 1 dan seterusnya ada di depan frame visual.
+    for (const buf of this.buffers) {
+      for (let i = 1; i < buf.length; i++) if (buf[i]!.vis) points.push(buf[i]!);
+    }
+    return points;
   }
 
   private ping() {

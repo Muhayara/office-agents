@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
-import { formatZodError, parseClientCommand, type ServerEvent } from '@office/shared';
+import { AgentAppearancesSchema, formatZodError, parseAvatarConfig, parseClientCommand, type ServerEvent } from '@office/shared';
 import type { OfficeCore } from './core/office-core';
 import type { OfficeScheduler } from './core/scheduler';
 import {
@@ -28,6 +28,8 @@ import type { StaticUiHandler } from './static-ui';
 
 /** Batas body perintah CEO / login (pesan maks 4000 karakter). */
 export const COMMAND_BODY_LIMIT = 64 * 1024;
+const AVATAR_BODY_LIMIT = 2 * 1024;
+const AGENT_APPEARANCES_KEY = 'avatar.agentAppearances';
 /** Batas satu frame WebSocket dari klien. */
 export const WS_MAX_PAYLOAD = 64 * 1024;
 
@@ -126,7 +128,7 @@ export function createOfficeHttpServer(options: {
     // Tanpa header CORS sama sekali: UI dilayani lewat proxy same-origin (Vite),
     // jadi preflight dari situs lain selalu gagal.
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { Allow: 'GET, POST, DELETE' });
+      res.writeHead(204, { Allow: 'GET, POST, PUT, DELETE' });
       res.end();
       return;
     }
@@ -157,6 +159,16 @@ export function createOfficeHttpServer(options: {
       if (!requireRole(ctx, 'login')) return;
       const p = ctx.principal!;
       sendJson(res, 200, { role: p.role, user: p.userId ? { id: p.userId, name: p.name } : null });
+      return;
+    }
+
+    if (url.pathname === '/api/me/avatar') {
+      await handleAvatar(ctx);
+      return;
+    }
+
+    if (url.pathname === '/api/avatar/agents') {
+      await handleAgentAppearances(ctx);
       return;
     }
 
@@ -237,6 +249,48 @@ export function createOfficeHttpServer(options: {
     if (options.staticUi?.(req, res, url)) return;
 
     sendJson(res, 404, { ok: false, error: 'Not Found' });
+  }
+
+  async function handleAvatar(ctx: RouteContext): Promise<void> {
+    if (!requireRole(ctx, 'login')) return;
+    const { req, res, principal } = ctx;
+    if (principal!.role === 'viewer') {
+      sendJson(res, 403, { ok: false, error: 'Profil pengunjung tersimpan di peramban.' });
+      return;
+    }
+    const owner = principal!.role === 'ceo' ? 'ceo' : `user:${principal!.userId}`;
+    if (req.method === 'GET') {
+      sendJson(res, 200, { avatar: core.db.getAvatar(owner) });
+    } else if (req.method === 'PUT') {
+      const parsed = parseAvatarConfig(await readJsonBody(req, AVATAR_BODY_LIMIT));
+      // Hak akun Google bisa dicabut selama body masih diterima.
+      if (!requireRole({ ...ctx, principal: resolvePrincipal(auth, req, lookup) }, 'login')) return;
+      if (!parsed.ok) throw new HttpError(400, 'Konfigurasi avatar tidak valid.');
+      core.db.setAvatar(owner, parsed.value);
+      sendJson(res, 200, { avatar: parsed.value });
+    } else {
+      sendJson(res, 405, { ok: false, error: 'Metode tidak didukung.' }, { Allow: 'GET, PUT' });
+    }
+  }
+
+  async function handleAgentAppearances(ctx: RouteContext): Promise<void> {
+    const { req, res } = ctx;
+    if (req.method === 'GET') {
+      const raw = core.db.getKv(AGENT_APPEARANCES_KEY);
+      const saved = raw ? AgentAppearancesSchema.safeParse(JSON.parse(raw)) : null;
+      sendJson(res, 200, { agents: saved?.success ? saved.data : {} });
+    } else if (req.method === 'PUT') {
+      if (!requireRole(ctx, 'ceo')) return;
+      const parsed = AgentAppearancesSchema.safeParse(await readJsonBody(req, AVATAR_BODY_LIMIT));
+      const ids = new Set(core.config.agents.map((agent) => agent.id));
+      if (!parsed.success || Object.keys(parsed.data).some((id) => !ids.has(id))) {
+        throw new HttpError(400, 'Tampilan agen tidak valid.');
+      }
+      core.db.setKv(AGENT_APPEARANCES_KEY, JSON.stringify(parsed.data));
+      sendJson(res, 200, { agents: parsed.data });
+    } else {
+      sendJson(res, 405, { ok: false, error: 'Metode tidak didukung.' }, { Allow: 'GET, PUT' });
+    }
   }
 
   async function handleSession(ctx: RouteContext): Promise<void> {

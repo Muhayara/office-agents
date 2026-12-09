@@ -16,6 +16,14 @@ export interface ProximityDoor {
   update: (dt: number, agents: readonly Pt[]) => void;
 }
 
+export const collisionDoors = new WeakMap<THREE.Object3D, {
+  min: number;
+  max: number;
+  z: number;
+  open: () => number;
+  leaves: THREE.Object3D[];
+}>();
+
 const OPEN_SPEED = 2.6;
 const CLOSE_SPEED = 1.1;
 const HOLD_S = 0.8;
@@ -89,6 +97,9 @@ export function slidingGlassDoor(o: { name: string; span: DoorSpan; wallZ: numbe
     right.position.set(cx + leafW / 2 - 0.02 + slide, 0, z);
   };
   place(0);
+  const leaves = [left, right];
+  for (const leaf of leaves) leaf.userData.collisionLeaf = true;
+  collisionDoors.set(g, { min: o.span.xMin, max: o.span.xMax, z: o.wallZ, open: () => sense.open, leaves });
   return {
     group: g,
     get open() { return sense.open; },
@@ -152,6 +163,9 @@ export function swingSteelDoor(o: { name: string; span: DoorSpan; wallZ: number;
 
   const sense = sensor(o.parent, { x: (o.span.xMin + o.span.xMax) / 2, z: o.wallZ }, o.sense);
   let lastGreen = false;
+  const leaves = [pivot];
+  for (const leaf of leaves) leaf.userData.collisionLeaf = true;
+  collisionDoors.set(g, { min: o.span.xMin, max: o.span.xMax, z: o.wallZ, open: () => sense.open, leaves });
   return {
     group: g,
     get open() { return sense.open; },

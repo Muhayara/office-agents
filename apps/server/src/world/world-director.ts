@@ -2,7 +2,7 @@ import type http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import { roleLabel, type ServerEvent } from '@office/shared';
-import { WorldEncoder, WorldSim, worldEventsFrom, type Audience, type WorldAgentInfo } from '@office/world';
+import { WorldEncoder, WorldSim, worldEventsFrom, type Audience, type Pt, type WorldAgentInfo } from '@office/world';
 import type { OfficeCore } from '../core/office-core';
 import { type Principal, seesRealSpeech } from '../security/auth';
 import { clientKey } from '../http-util';
@@ -17,7 +17,7 @@ export const WORLD_TICK_MS = 50;
 export const WORLD_SEND_EVERY = 2;
 export const WORLD_MAX_PER_IP = 6;
 export const WORLD_MAX_TOTAL = 200;
-/** Klien hanya boleh mengirim ping (≈ 40 byte). */
+/** Pesan klien: ping serta posisi penjelajah untuk sesi terautentikasi. */
 export const WORLD_MAX_PAYLOAD = 512;
 const PING_MIN_GAP_MS = 400;
 
@@ -26,6 +26,8 @@ interface Viewer {
   aud: Audience;
   ip: string;
   lastPing: number;
+  visitor: Pt | null;
+  lastVisitor: number;
 }
 
 export class WorldDirector {
@@ -90,6 +92,12 @@ export class WorldDirector {
     const now = this.now();
     let elapsed = Math.min(now - this.lastStep, 250);
     this.lastStep = now;
+    const visitors: Pt[] = [];
+    for (const v of this.viewers) {
+      if (now - v.lastVisitor > 2000) v.visitor = null;
+      if (v.visitor) visitors.push(v.visitor);
+    }
+    this.sim.setVisitors(visitors);
     while (elapsed > 0) {
       this.sim.step(Math.min(elapsed, WORLD_TICK_MS) / 1000);
       elapsed -= WORLD_TICK_MS;
@@ -119,20 +127,34 @@ export class WorldDirector {
       return true;
     }
     const aud: Audience = seesRealSpeech(principal?.role) ? 'full' : 'public';
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.onConnection(ws, aud, ip));
+    this.wss.handleUpgrade(req, socket, head, (ws) => this.onConnection(ws, aud, ip, !!principal));
     return true;
   };
 
-  private onConnection(ws: WebSocket, aud: Audience, ip: string) {
-    const viewer: Viewer = { ws, aud, ip, lastPing: 0 };
+  private onConnection(ws: WebSocket, aud: Audience, ip: string, authenticated: boolean) {
+    const viewer: Viewer = { ws, aud, ip, lastPing: 0, visitor: null, lastVisitor: -Infinity };
     this.viewers.add(viewer);
     ws.send(JSON.stringify(this.encoder.hello(this.sim.frame(), this.now(), aud)));
     ws.on('message', (data, isBinary) => {
       if (isBinary) { ws.close(1003, 'teks saja'); return; }
       let msg: unknown;
       try { msg = JSON.parse(data.toString()); } catch { ws.close(1007, 'JSON tidak valid'); return; }
-      const m = msg as { t?: unknown; c?: unknown };
-      if (m.t !== 'ping' || typeof m.c !== 'number' || !Number.isFinite(m.c)) { ws.close(1008, 'hanya ping'); return; }
+      if (!msg || typeof msg !== 'object') { ws.close(1008, 'pesan tidak valid'); return; }
+      const m = msg as { t?: unknown; c?: unknown; x?: unknown; z?: unknown };
+      if (authenticated && m.t === 'visitor-exit') { viewer.visitor = null; return; }
+      if (authenticated && m.t === 'visitor' && typeof m.x === 'number' && typeof m.z === 'number'
+        && Number.isFinite(m.x) && Number.isFinite(m.z) && m.x >= -7 && m.x <= 31 && m.z >= -5 && m.z <= 13.4) {
+        const now = this.now();
+        if (now - viewer.lastVisitor >= 25) {
+          const target = { x: m.x, z: m.z };
+          const accepted = this.sim.acceptVisitor(viewer.visitor, target);
+          viewer.visitor = accepted;
+          if (accepted !== target) ws.send(JSON.stringify({ t: 'visitor-correction', position: accepted }));
+          viewer.lastVisitor = now;
+        }
+        return;
+      }
+      if (m.t !== 'ping' || typeof m.c !== 'number' || !Number.isFinite(m.c)) { ws.close(1008, 'pesan tidak diizinkan'); return; }
       const now = this.now();
       if (now - viewer.lastPing < PING_MIN_GAP_MS) return;
       viewer.lastPing = now;

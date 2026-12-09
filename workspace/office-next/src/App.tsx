@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type AgentStatus, type ClientCommand, type StateSnapshot, parseServerEvent, roleLabel } from '@office/shared';
+import { type AgentAppearances, type AvatarConfig, type AgentStatus, type ClientCommand, type StateSnapshot, parseServerEvent, roleLabel } from '@office/shared';
 import { IsometricOfficeStage, type CameraMode, type EyeInfo, type StageApi, type StageRoom } from './stage/IsometricOfficeStage';
 import { loadGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './stage/graphics';
 import { InspectorPanel } from './panels/InspectorPanel';
 import { EyePanel } from './panels/EyePanel';
+import { AvatarStudio, StudioStageOverlay } from './panels/AvatarStudio';
+import { DEFAULT_AVATAR } from './stage/avatar/config';
+import type { StudioPose } from './stage/avatar/studioPreview';
+import { loadAvatar, loadAgentAppearances } from './state/avatarProfiles';
 import {
   DEMO_BUILD,
   LOGIN_ERRORS,
@@ -122,6 +126,24 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [showLogin, setShowLogin] = useState(false);
   const [showUsers, setShowUsers] = useState(false);
+  const [showAvatarStudio, setShowAvatarStudio] = useState(false);
+  const [studioAvatar, setStudioAvatar] = useState<{ config: AvatarConfig; agentColor?: string }>({ config: DEFAULT_AVATAR });
+  const [studioPose, setStudioPose] = useState<StudioPose>('stand');
+  const [studioAngle, setStudioAngle] = useState(0.34);
+  const [agentAppearances, setAgentAppearances] = useState<AgentAppearances>();
+  const appearanceRequest = useRef(0);
+  const avatarButtonRef = useRef<HTMLButtonElement>(null);
+  const studioHeadingRef = useRef<HTMLHeadingElement>(null);
+  const previewAvatar = useCallback((config: AvatarConfig, agentColor?: string) => setStudioAvatar({ config, agentColor }), []);
+  const applyAgentAppearances = useCallback((value: AgentAppearances) => {
+    appearanceRequest.current += 1;
+    setAgentAppearances(value);
+  }, []);
+  const closeAvatarStudio = useCallback((message?: string) => {
+    setShowAvatarStudio(false);
+    if (message) setNotice(message);
+    requestAnimationFrame(() => avatarButtonRef.current?.focus());
+  }, []);
   const wsRef = useRef<WebSocket | null>(null);
   const stageApiRef = useRef<StageApi | null>(null);
   const [camMode, setCamMode] = useState<CameraMode>('iso');
@@ -190,7 +212,7 @@ export function App() {
 
   // ---- Sumber dunia (F2): jaringan = sutradara server (sama untuk semua penonton), lokal = simulasi ----
   const feedKey = connection === 'public' || connection === 'live'
-    ? `net:${connection === 'live' ? 'full' : 'public'}`
+    ? `net:${connection}:${role ?? 'anonymous'}`
     : connection === 'demo' || connection === 'offline' ? 'local' : null;
   const [feed, setFeed] = useState<WorldFeed | null>(null);
   useEffect(() => {
@@ -281,6 +303,44 @@ export function App() {
 
   const live = connection === 'live';
   const publicView = connection === 'public';
+  const canEditAvatar = !DEMO_BUILD && (live || publicView) && Boolean(session?.authenticated && role);
+  const [exploring, setExploring] = useState(false);
+  const [player, setPlayer] = useState<AvatarConfig | null>(null);
+  const [firstPerson, setFirstPerson] = useState(false);
+  const explorerOpen = canEditAvatar && exploring;
+  useEffect(() => {
+    if (!explorerOpen || !role) return;
+    let active = true;
+    void loadAvatar(role).then((profile) => {
+      if (active) setPlayer(profile ?? DEFAULT_AVATAR);
+    }, () => {
+      if (active) { setExploring(false); setNotice('Profil gagal dimuat. Coba masuk ke Lobi lagi.'); }
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyV' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) setFirstPerson((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { active = false; setPlayer(null); window.removeEventListener('keydown', onKey); };
+  }, [explorerOpen, role, session?.user?.id]);
+  const avatarStudioOpen = canEditAvatar && showAvatarStudio;
+  useEffect(() => {
+    if (avatarStudioOpen) studioHeadingRef.current?.focus();
+  }, [avatarStudioOpen]);
+  useEffect(() => {
+    if (!live && !publicView) return;
+    let active = true;
+    const refresh = () => {
+      const request = ++appearanceRequest.current;
+      void loadAgentAppearances().then((result) => {
+        if (active && request === appearanceRequest.current) setAgentAppearances(result);
+      }).catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
+  }, [live, publicView]);
+  const studioPreview = useMemo(() => ({ ...studioAvatar, pose: studioPose, angle: studioAngle }),
+    [studioAvatar, studioPose, studioAngle]);
   const viewOnly = spectatorMode || role !== 'ceo';
   const lang = snapshot.office.language;
   const t = (id: string, en: string) => (lang === 'id' ? id : en);
@@ -315,7 +375,20 @@ export function App() {
 
   return (
     <>
-      <header className="app-header" style={{ flexWrap: 'wrap' }}>
+      {avatarStudioOpen && (
+        <header className="avatar-studio-header">
+          <h1 tabIndex={-1} ref={studioHeadingRef}>Avatar Studio</h1>
+          {who && <span>{role === 'viewer' ? ROLE_LABEL.viewer : who}</span>}
+        </header>
+      )}
+      {explorerOpen && <header className="app-header" style={{ flexWrap: 'wrap' }}>
+        <strong>Penjelajah · Lantai 1</strong>
+        <span>{player ? player.name : 'Memuat profil…'}</span>
+        <small>WASD bergerak · Shift berlari · Seret untuk menoleh</small>
+        <button onClick={() => setFirstPerson((v) => !v)}>Kamera {firstPerson ? 'FPV' : 'TPV'} (V)</button>
+        <button onClick={() => setExploring(false)}>Kembali ke kantor</button>
+      </header>}
+      {!avatarStudioOpen && !explorerOpen && <header className="app-header" style={{ flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: 15, whiteSpace: 'nowrap' }}>
             {snapshot.office.name.replace(/2\.5D/g, '3D')} · 3D Studio
@@ -437,6 +510,15 @@ export function App() {
               Pengguna
             </button>
           )}
+          {canEditAvatar && <button style={hudButton} onClick={() => { setFirstPerson(false); setExploring(true); }}>Jelajahi lantai 1</button>}
+          {canEditAvatar && (
+            <button type="button" ref={avatarButtonRef} style={hudButton} onClick={() => {
+              setStudioAvatar({ config: DEFAULT_AVATAR });
+              setStudioPose('stand');
+              setStudioAngle(0.34);
+              setShowAvatarStudio(true);
+            }}>Avatar Saya</button>
+          )}
           {who && <span className="chip mono" title="Sesi saat ini">{who}</span>}
           {role && (
             <button type="button" onClick={handleLogout} style={hudButton}>
@@ -454,9 +536,9 @@ export function App() {
             </button>
           )}
         </div>
-      </header>
+      </header>}
 
-      <main className="workbench-shell">
+      <main style={explorerOpen ? { gridTemplateColumns: '1fr', gridTemplateRows: '1fr' } : undefined} className={`workbench-shell${avatarStudioOpen ? ' avatar-studio-shell' : ''}`}>
         <IsometricOfficeStage
           agents={snapshot.agents}
           selectedAgentId={selectedAgentId}
@@ -470,7 +552,16 @@ export function App() {
           quality={graphics}
           onEyeInfo={handleEyeInfo}
           headBob={headBob}
-          overlay={eyeInfo ? (
+          explorer={explorerOpen ? player : null}
+          employeeAccess={role === 'ceo' || role === 'employee'}
+          firstPerson={firstPerson}
+          studio={avatarStudioOpen}
+          studioPreview={studioPreview}
+          agentAppearances={connection === 'demo' ? undefined : agentAppearances}
+          overlay={avatarStudioOpen ? (
+            <StudioStageOverlay config={studioAvatar.config} pose={studioPose}
+              setPose={setStudioPose} rotate={(direction) => setStudioAngle((angle) => angle + direction * Math.PI / 6)} />
+          ) : eyeInfo ? (
             <EyePanel
               info={eyeInfo}
               agent={agentsView.find((a) => a.id === eyeInfo.agentId)}
@@ -486,22 +577,27 @@ export function App() {
           ) : null}
         />
 
-        <InspectorPanel
-          agents={agentsView}
-          tasks={snapshot.tasks}
-          approvals={snapshot.approvals}
-          selectedAgent={selectedAgent}
-          git={snapshot.git}
-          securityFindings={snapshot.securityFindings ?? []}
-          language={lang}
-          live={live}
-          publicView={publicView}
-          role={role}
-          viewOnly={viewOnly}
-          onSelectAgent={setSelectedAgentId}
-          onRespondApproval={(id, approved) => sendCommand({ type: 'approval.respond', id, approved })}
-          onEye={enterEye}
-        />
+        {avatarStudioOpen && role ? (
+          <AvatarStudio key={session?.user?.id ?? role} role={role} agents={snapshot.agents}
+            onPreview={previewAvatar} onClose={closeAvatarStudio} onAgentSave={applyAgentAppearances} />
+        ) : explorerOpen ? null : (
+          <InspectorPanel
+            agents={agentsView}
+            tasks={snapshot.tasks}
+            approvals={snapshot.approvals}
+            selectedAgent={selectedAgent}
+            git={snapshot.git}
+            securityFindings={snapshot.securityFindings ?? []}
+            language={lang}
+            live={live}
+            publicView={publicView}
+            role={role}
+            viewOnly={viewOnly}
+            onSelectAgent={setSelectedAgentId}
+            onRespondApproval={(id, approved) => sendCommand({ type: 'approval.respond', id, approved })}
+            onEye={enterEye}
+          />
+        )}
       </main>
 
       {showLogin && (

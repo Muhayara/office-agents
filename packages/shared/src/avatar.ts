@@ -5,6 +5,7 @@
  * sederhana. Palet warnanya sendiri ada di klien (`office-next/src/stage/avatar/config.ts`).
  */
 import { z } from 'zod';
+import { AgentConfigSchema } from './config';
 
 export const AVATAR_BODIES = ['tegap', 'ramping', 'netral'] as const;
 export const AVATAR_HAIRS = ['botak', 'cepak', 'belah_samping', 'ikal', 'kuncir', 'bob', 'hijab'] as const;
@@ -49,6 +50,10 @@ export type AvatarHair = AvatarConfig['hair'];
 export type AvatarTop = AvatarConfig['top'];
 export type AvatarBottom = AvatarConfig['bottom'];
 export type AvatarShoes = AvatarConfig['shoes'];
+
+export const AgentAppearanceSchema = AvatarConfigSchema.pick({ skin: true, hair: true, hairColor: true });
+export const AgentAppearancesSchema = z.record(AgentConfigSchema.shape.id, AgentAppearanceSchema);
+export type AgentAppearances = z.infer<typeof AgentAppearancesSchema>;
 
 /** Validasi tanpa melempar (dipakai server untuk `PUT /api/me/avatar` di F5). */
 export function parseAvatarConfig(input: unknown): { ok: true; value: AvatarConfig } | { ok: false; error: string } {

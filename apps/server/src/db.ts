@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseAvatarConfig, type AvatarConfig } from '@office/shared';
 
 export class OfficeDb {
   public readonly db: DatabaseSync;
@@ -21,6 +22,11 @@ export class OfficeDb {
       CREATE TABLE IF NOT EXISTS kv (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS avatar_profiles (
+        owner TEXT PRIMARY KEY,
+        config_json TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS projects (
@@ -154,6 +160,19 @@ export class OfficeDb {
     this.db
       .prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
       .run(key, value);
+  }
+
+  public getAvatar(owner: string): AvatarConfig | null {
+    const row = this.db.prepare('SELECT config_json FROM avatar_profiles WHERE owner = ?')
+      .get(owner) as { config_json: string } | undefined;
+    if (!row) return null;
+    const parsed = parseAvatarConfig(JSON.parse(row.config_json));
+    return parsed.ok ? parsed.value : null;
+  }
+
+  public setAvatar(owner: string, config: AvatarConfig): void {
+    this.db.prepare('INSERT INTO avatar_profiles (owner, config_json) VALUES (?, ?) ON CONFLICT(owner) DO UPDATE SET config_json = excluded.config_json')
+      .run(owner, JSON.stringify(config));
   }
 
   public close(): void {

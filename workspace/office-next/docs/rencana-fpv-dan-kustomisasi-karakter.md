@@ -1,6 +1,6 @@
 # Rencana Teknis: Kamera First-Person (Mata Agen & Avatar Tamu), Kustomisasi Karakter, dan Dunia Bersama
 
-> **Status:** Revisi 4 (18 November 2026). **F0, F2 (Dunia Bersama), dan F4 (login Google & peran) selesai** — CEO membalik K8: dunia real-time dijalankan dulu di server Node (K10–K13). Hasil, koreksi, dan angka ada di ledger §10. Seragam = Navy Tech (K7). Hosting publik & login Google DITUNDA (K14) sampai HP cadangan jadi server. Berikutnya (chat baru): F1 → F3 → F5 → F6; multiplayer (F7) ditunda.
+> **Status (9 Desember 2026):** F0–F5 selesai (ledger §10). Seragam agen Navy Tech (K7). Tahap berikutnya F6 Penjelajah FPV/TPV. Hosting publik dan aktivasi login Google ditunda sampai HP cadangan menjadi server (K14). Multiplayer (F7) juga ditunda.
 > **Acuan:** `ide-fpv-kustomisasi-dan-gemini-ai.md` §2–§3, §5, §6 (Tahap A, C, D). Bagian Gemini (§4, Tahap B) hanya diberi catatan di §1.3 dan direncanakan terpisah.
 > **Diperiksa terhadap kode:** `src/stage/IsometricOfficeStage.tsx`, `camera/cameraRig.ts`, `camera/wallFade.ts`, `rooms/doors.ts`, `rooms/managerOffice.ts`, `layout.ts`, `navigation.ts`, `graphics.ts`, `src/state/liveOffice.ts`, `apps/server/src/security/auth.ts`, `apps/server/src/drivers/api-driver.ts`, `office.config.json`, `wrangler.jsonc`, `docs/deployment-and-hosting-guide.md`.
 
@@ -13,13 +13,7 @@
 3. **Seragam agen hitam-biru formal.** Semua agen memakai seragam yang sama, dibedakan oleh rambut, warna kulit, kartu ID, dan beacon warna agen (§3.3).
 4. **Dunia bersama real-time (K2) — SELESAI di server Node (K10, §10.2).** *Catatan revisi 3:* Sekarang, bahkan di mode live, rutinitas agen (kopi, Lounge, Commons, dan lainnya) diacak di setiap peramban, jadi tiap penonton melihat kantor yang berbeda. Rancangan solusinya sudah ada (§3.6): "sutradara" di server dan jam bersama. Karena butuh server yang menyala 24 jam, tahap ini ditunda. F1 tetap memisahkan pose dari logika keadaan supaya pemindahannya nanti mudah.
 5. **Login — Google SELESAI (F4, §10.3); butuh OAuth client dari CEO.** *Catatan revisi 3:* Diputuskan memakai Google saja (K3). Login Google butuh alamat HTTPS publik dan server yang menyala saat pengunjung datang, jadi ikut ditunda bersama hosting. Sementara itu, Avatar Studio dan berjalan bebas memakai login yang sudah ada (token CEO / viewer). Ruang penting hanya bisa dimasuki agen, karyawan, dan CEO (§3.8).
-6. **Urutan sekarang:** ~~F0~~ ✅ → ~~F2~~ ✅ → ~~F4~~ ✅ → F1 Rig v2 + seragam → F3 Mata Agen → F5 Avatar Studio → F6 Penjelajah FPV/TPV + ruang khusus + audio. **Ditunda:** F7 Multiplayer (K4) dan hosting publik (pilih A/B/C §3.6).
-
-```
-Selesai:   F0 Prototipe ─► F2 Dunia Bersama (server Node) ─► F4 Login Google & peran
-Berikut:   F1 Rig v2 1,70 m ─► F3 Mata Agen ─► F5 Avatar Studio ─► F6 Penjelajah + audio
-Ditunda:   F7 Multiplayer (K4) · hosting publik 24 jam (opsi A/B/C §3.6)
-```
+6. **Tahap berikutnya.** F6 Penjelajah FPV/TPV + ruang khusus + audio. **Ditunda:** F7 Multiplayer (K4, K8) dan hosting publik (pilih A/B/C §3.6).
 
 ---
 
@@ -403,11 +397,11 @@ F3 tidak bergantung pada F2: kamera membaca tulang rig, jadi tetap berjalan deng
 - Kanal `world` difilter per peran: publik tidak menerima `agent.say` asli atau judul tugas (K9).
 - **Tes serangan:** `state` atau `nonce` palsu, ID token dengan `aud` lain atau kedaluwarsa, cookie v2 dipalsukan atau subjeknya ditukar, tamu memanggil endpoint CEO, pengguna yang diblokir.
 
-### F5 — Avatar Studio (wajib login)
-- Tombol **"Avatar Saya"** di HUD, hanya untuk pengguna yang login (sekarang token CEO / viewer; nanti juga akun Google). Tidak tersedia di demo statis publik (K2).
+### F5 — Avatar Studio (wajib login) ✅ (§10.7)
+- Tombol **"Avatar Saya"** di HUD, hanya untuk sesi CEO, viewer, tamu Google, dan karyawan. Tidak tersedia di demo statis publik (K2).
 - Mode panggung `studio`: render kantor dijeda, renderer yang sama menggambar scene studio kecil (latar gradasi, lantai bulat, 1 lampu kunci + env map yang sudah ada). Tidak ada konteks WebGL kedua.
 - Panel kanan dengan tab **Tubuh · Rambut · Atasan · Bawahan · Sepatu · Aksesori · Nama**, tombol Acak, 6 preset awal, Batal/Simpan, dan pratinjau pose (berdiri, berjalan, duduk mengetik).
-- Simpan: `GET/PUT /api/me/avatar` (JSON ≤ 2 KB, divalidasi `AvatarConfigSchema` di server, tabel `avatar_profiles`). Sesi CEO punya satu profil di server. Token viewer dipakai bersama banyak orang, jadi profil viewer disimpan di `localStorage` peramban masing-masing sampai login Google (F4) memberi akun per orang.
+- Simpan: `GET/PUT /api/me/avatar` (JSON ≤ 2 KB, divalidasi `AvatarConfigSchema` di server, tabel `avatar_profiles`). CEO dan tiap akun Google punya profil tersendiri di server. Token viewer dipakai bersama banyak orang, jadi profil viewer disimpan di `localStorage` masing-masing peramban.
 - Untuk CEO: Ekspor/Impor JSON untuk menyetel rambut dan kulit 10 agen.
 - **Selesai bila:** 16.128 kombinasi bentuk lolos uji Vitest; UI bisa dipakai di layar 360 px; nama berisi HTML tampil sebagai teks biasa; profil tersimpan dan muncul lagi setelah login ulang.
 
@@ -711,3 +705,101 @@ Skema `AvatarConfigSchema` + `parseAvatarConfig` ada di `@office/shared` (`packa
 **Hook dev baru:** `eye(id | null)`, `eyeState()`, `eyeSight()`, `glance(dx, dy)`.
 
 **Belum diuji:** turun ke 45 FPS bila `frameMs` > 20 ms selama 3 dtk (terpasang, tetapi SwiftShader tidak pernah selama itu > 20 ms di mode mata) dan kenyamanan nyata di Intel UHD — perlu dicoba CEO di peramban biasa.
+
+
+### 10.7 F5 — Avatar Studio (9 Desember 2026)
+
+- **Akses.** HUD **Avatar Saya** muncul untuk sesi CEO, viewer, tamu Google, dan karyawan. Pratinjau menampilkan nama dan gelar sebagai teks. Skema yang sama dipakai editor dan server untuk memvalidasi profil sebelum penyimpanan.
+- **Panggung.** `studioPreview.ts` memakai `WebGLRenderer`, palet, material, rig v2, dan peta lingkungan dari panggung kantor. Selama studio terbuka, hanya scene studio yang digambar. Dunia live tetap berjalan di server, lalu ditampilkan lagi saat menutup studio. Pose: berdiri, berjalan di tempat, dan duduk mengetik.
+- **Profil.** `GET/PUT /api/me/avatar` menerima profil maksimal 2 KB dan menyimpan profil CEO serta akun Google di `avatar_profiles`. Perubahan peran Google mengikuti ID akun yang sama. Token viewer memakai penyimpanan lokal per peramban.
+- **Tampilan agen.** CEO bisa mengedit rambut, warna rambut, dan kulit tiap agen, lalu menyimpan atau memindahkannya melalui JSON. `PUT /api/avatar/agents` hanya untuk CEO. Hasil simpan diterapkan ke rig v2 di tab yang menyimpan. Tab lain memuat tampilan tersimpan ketika dibuka atau kembali aktif.
+- **Verifikasi otomatis.** Vitest membangun 16.128 kombinasi bentuk dan menguji validasi profil, batas ukuran, pemisahan akun Google, perubahan peran, pemblokiran, serta izin menyimpan tampilan agen.
+- **Verifikasi Chromium.** Satu kanvas dipakai saat berpindah ke studio. Nama bertanda HTML tampil literal di pratinjau dan ditolak saat disimpan. Profil CEO dan viewer muncul lagi setelah login ulang. Impor/ekspor 10 agen dan penyimpanan JSON diuji lewat UI. Pada lebar 360 px, ketujuh tab tampak penuh tanpa gulir horizontal. Demo statis menyembunyikan tombol studio.
+
+### 10.8 F6 — Implementasi awal di Lobi (9 Desember 2026)
+
+HUD **Jelajahi Lobi** memuat profil F5 untuk sesi aktif. Pemain baru memakai avatar bawaan sampai menyimpan profil sendiri. Panggung menempatkan rig pada posisi dan arah dari `lobby.spawnWorld()`. Kamera TPV mengikuti pemain dan tombol V memindahkan kamera ke soket mata. WASD, Shift, Pointer Lock dan seret tersedia di desktop.
+
+Gerak pada tahap ini dibatasi ke lorong resepsionis. Peta tabrakan per ruangan, akses pintu, okupansi bersama, interaksi, kontrol gerak sentuh, audio, dan pengujian rute seluruh lantai masih terbuka.
+
+### 10.9 F6 — Grid tabrakan lantai 1 (9 Desember 2026)
+
+**Jelajahi lantai 1** memakai grid 760 × 368 sel berukuran 5 cm. Panggung memanggang segitiga per ruangan pada pita tinggi 0,10–1,80 m dan mengganti lapisannya setelah model terpasang. Pemain berjari-jari 25 cm bergerak dengan langkah maksimal 4 cm. Dinding kaca menahan pemain. Sensor memakai posisi pemain, gerbang menahan lintasan sampai 60% terbuka, dan daun yang masih bergerak tetap diperiksa. Kamera TPV memakai grid untuk memendekkan lengan kamera. Overlay pengembang tersedia lewat `__officeStageDebug.collision(true)`.
+
+**Pengujian rute.** Dengan 54/54 GLB, skrip `workspace/office-next/scripts/check-floor-routes.mjs` memutar ulang gerak dari karpet Lobi ke 15 zona, termasuk Jalan Utama, Boardroom saat kosong, dan Studio saat tidak ON AIR. Setiap rute mulai dengan pintu tertutup dan memakai sensor serta fungsi gerak yang sama dengan penjelajah. Manajer dan Server dibatasi untuk pengunjung. Rute terpanjang mencapai Collab Pods (sekitar 41 m). Skenario ini mengosongkan posisi agen agar dapat diulang; tabrakan dengan agen diuji tersendiri di Vitest. Pintu Focus Pods dan Access Hub kini terpasang ke dinding utara masing-masing.
+
+**Verifikasi visual WebGL, 9 Desember 2026.** Chromium dengan ANGLE/Mesa pada GPU Intel UHD (TGL GT2), preset Hemat, menyelesaikan pemuatan 54/54 GLB dan grid sekitar 5,9 detik setelah halaman dibuka. Pengujian sebelumnya memaksa SwiftShader dengan GPU dinonaktifkan dan mencapai batas tunggu 300 detik. Pada GPU Intel, 15 perjalanan dari spawn Lobi mencapai titik tujuan dalam TPV dan 15 dalam FPV, tanpa galat JavaScript pada halaman. Cuplikan diambil dari kanvas WebGL sepanjang rute dan saat tiba.
+
+Uji visual memakai tombol penjelajah dan pemilih kamera aplikasi, input maju pada pengendali pemain, arah otomatis mengikuti titik rute, serta beberapa langkah simulasi per frame. Skenario membuat Boardroom dan Studio dapat dimasuki dan mengabaikan tabrakan dengan agen bergerak. Peta statis, daun pintu, sensor, avatar, kamera, dan penggambaran adegan tetap aktif.
+
+### 10.10 F6 — Verifikasi pengunjung di kantor aktif (9 Desember 2026)
+
+Pengujian WebGL memakai akun viewer dan server uji lokal dengan WorldDirector aktif. Sensor, daftar agen yang terlihat, dan pembatasan ruang diperbarui oleh panggung dari keadaan dunia. Pengemudi uji menekan maju dan mengarahkan avatar mengikuti rute dari Lobi. Saat jalur terhalang, pengemudi dapat menunggu atau memilih jalan memutar.
+
+Seluruh 15 zona publik tercapai dari Lobi dalam kedua mode (30/30). Telemetri mencatat Bima, Sari, dan Satria bergerak pada setiap perjalanan. Pengemudi mengambil jalan memutar di antaranya menuju Workshop dalam TPV dan Pantry dalam FPV. Tidak ada galat JavaScript pada halaman selama putaran ini.
+
+| Percobaan | FPV | TPV |
+|---|---|---|
+| Pengunjung maju dari foyer ke Boardroom saat rapat sudah memasuki fase sesi | Berhenti 25,7 cm di luar batas ruang | Berhenti 25,7 cm di luar batas ruang |
+| Pengunjung maju dari Commons ke Studio saat talent bersiaran dan indikator ON AIR menyala | Berhenti 25,7 cm di luar batas ruang | Berhenti 25,7 cm di luar batas ruang |
+| Pemain dan agen berjalan saling mendekat di karpet Lobi | Input maju tertahan, tetapi Bima terus mendekat hingga jarak antarpusat 0,45 mm | Input maju tertahan, tetapi Sari terus mendekat hingga jarak antarpusat 0,65 mm |
+
+**Temuan sebelum perbaikan §10.11.** Pemeriksaan gerak pemain memakai lingkaran agen. Sebaliknya, WorldDirector belum menerima posisi penjelajah sebagai rintangan. Untuk mengulang kasus kontak, munculkan penjelajah di Lobi, arahkan satu agen pulang lewat karpet yang sama, lalu tahan gerak maju ke arah agen. Agen dapat menumpuk dengan pemain meskipun langkah pemain sendiri sudah diblokir.
+
+### 10.11 F6 — Tabrakan pengunjung dan agen di Lobi
+
+Penjelajah mengirim posisi melalui koneksi dunia yang terautentikasi. WorldDirector memeriksa langkah pemain terhadap posisi agen saat ini dan mengoreksi posisi klien bila perlu. WorldSim memotong langkah agen di batas lingkaran pengunjung dan melanjutkan rute ketika jalur bebas. Panggung juga memeriksa perpindahan pada frame interpolasi. Posisi dilepas saat pemain keluar atau koneksi ditutup, dan kedaluwarsa setelah dua detik tanpa pembaruan.
+
+Uji berhadapan memakai Chromium dengan WebGL Intel, 54/54 GLB, akun viewer, dan tombol maju yang ditahan saat agen mendekat ke karpet Lobi. Pengukuran jarak horizontal antarpusat dimulai saat agen masih di meja dan berlanjut selama keduanya tertahan.
+
+| Mode | Agen | Minimum pada frame WebGL | Minimum pada tick server |
+|---|---|---|---|
+| FPV | Bima | 50,01 cm (375 frame) | 50,00 cm (294 tick) |
+| TPV | Sari | 50,01 cm (419 frame) | 50,00 cm (318 tick) |
+
+Kedua agen menyelesaikan perjalanan keluar melalui Lobi setelah pemain meninggalkan mode penjelajah. Regresi otomatis juga memeriksa penolakan posisi dari sesi anonim, pelepasan penghalang yang kedaluwarsa, dan langkah pengunjung yang melintasi agen di antara dua pembaruan.
+
+### 10.12 F6 — Jarak sepanjang rute di kantor aktif
+
+Pengunjung berjalan dari karpet Lobi ke setiap tujuan, sekali di FPV dan sekali di TPV, memakai Chromium dengan WebGL Intel dan 54/54 model. Pengemudi uji mengarahkan avatar melalui titik rute, dengan input maju, sensor pintu, tabrakan, dan koreksi posisi server aktif. Selama perjalanan, pengujian mengukur jarak horizontal ke setiap agen yang terlihat pada frame WebGL dan ke setiap agen yang hadir pada tick WorldDirector. Dua rutinitas yang dijalankan di server adalah perjalanan ke Garden dan Lounge. Boardroom diuji saat kosong dan Studio saat tidak bersiaran.
+
+Jarak di bawah dalam sentimeter, dibulatkan setelah pemeriksaan ambang 50 cm.
+
+| Tujuan | FPV WebGL | FPV server | TPV WebGL | TPV server |
+|---|---:|---:|---:|---:|
+| Lobi | 700,00 | 700,00 | 705,01 | 701,33 |
+| Jalan Utama | 707,14 | 707,14 | 707,14 | 707,14 |
+| Ruang Kerja | 177,55 | 177,55 | 178,39 | 178,39 |
+| Foyer | 707,14 | 707,14 | 707,14 | 707,14 |
+| Boardroom | 707,14 | 710,50 | 707,14 | 707,14 |
+| Pantry | 707,14 | 707,14 | 707,14 | 707,14 |
+| Lounge | 707,14 | 707,14 | 716,06 | 708,42 |
+| Commons | 707,14 | 707,14 | 707,14 | 707,14 |
+| Garden | 707,14 | 707,14 | 707,14 | 707,14 |
+| Workshop | 707,14 | 707,14 | 707,28 | 711,92 |
+| Info Wall | 707,14 | 707,14 | 728,70 | 740,00 |
+| Collab Pods | 707,14 | 707,14 | 708,29 | 707,14 |
+| Studio | 707,14 | 707,14 | 707,14 | 707,14 |
+| Focus Pods | 707,14 | 707,14 | 707,14 | 707,14 |
+| Access Hub | 716,44 | 709,59 | 707,14 | 707,14 |
+
+Semua 30 rute selesai. Tidak ada sampel di bawah 50 cm pada 18.226 frame WebGL dan 13.827 tick server.
+
+Dalam uji kontak terpisah, pemain tetap berada di mode penjelajah dan menahan tombol gerak samping setelah agen tertahan. Di FPV, pemain bergeser 84 cm dan Bima kembali berjalan 78 cm. Di TPV, pemain bergeser 79 cm dan Sari kembali berjalan 76 cm. Server masih menerima posisi pengunjung saat kedua agen melanjutkan langkah.
+
+Uji tambahan pada pintu Ruang Kerja mengirim Bima, Sari, dan Satria melewati Lobi. Pada percobaan awal pengemudi terus menekan maju dan tersangkut di pintu. Setelah pengemudi diberi cara untuk menunggu atau mencari jalan lain, kedua mode mencapai tujuan. Jarak minimum pada pengulangan ini adalah 50,01 cm di WebGL dan 50,00 cm di server untuk kedua mode. Pengemudi FPV mengambil jalan memutar tiga kali.
+
+Pada perjalanan FPV yang hanya melintasi karpet Lobi, agen tidak berpindah selama sampel awal yang singkat. Setelah waktu berangkat diselaraskan dengan langkah Bima, uji diulang dan gerak agen terukur. Minimum pengulangan adalah 700,00 cm di WebGL dan 700,00 cm di server.
+
+### 10.13 F6 — Agen memberi jalan di pintu Ruang Kerja
+
+WorldSim mengarahkan agen ke titik tunggu terpisah di sisi luar bukaan. Agen yang sudah berada di ambang mundur melewati bukaan sebelum bergeser ke samping. Setelah pengunjung menjauh dari area pintu, agen kembali ke posisi semula pada jalurnya dan melanjutkan perjalanan.
+
+Pada uji WebGL, Bima, Sari, dan Satria dijadwalkan berurutan rapat menuju pintu timur saat pemain datang dari Lobi. Pemain mengikuti titik rute yang sama dengan input maju dan tanpa rute alternatif. Ketiga agen menunggu dan kemudian kembali berjalan pada kedua putaran.
+
+| Mode | Minimum pada frame WebGL | Minimum pada tick server |
+|---|---:|---:|
+| FPV | 123,66 cm (421 frame) | 147,10 cm (320 tick) |
+| TPV | 113,08 cm (418 frame) | 137,00 cm (322 tick) |
+
+Setiap putaran yang dilaporkan memakai server uji baru. Dalam percobaan yang menjalankan kedua mode berturut-turut pada server yang sama, pengemudi FPV mencapai batas waktu sebelum tiba di titik pemicu dekat pintu timur.

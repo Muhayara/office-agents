@@ -132,6 +132,7 @@ export function buildAccessHub(load: ModelLoader, fader: WallFader): AccessHub {
   }
 
   const door = slidingGlassDoor({ name: 'Access_Sliding_Door', span: ROOM_ACCESS.northDoor, wallZ: -ROOM_ACCESS.halfZ + 0.12, sense: ACCESS.doorSense, parent: group });
+  shell.walls.north.add(door.group);
 
   const toWorldSpot = (p: { x: number; z: number }, rotY = 0): Spot => {
     const v = shell.local(p.x, 0, p.z);

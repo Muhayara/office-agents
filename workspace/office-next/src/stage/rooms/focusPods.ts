@@ -136,6 +136,7 @@ export function buildFocusPods(load: ModelLoader, fader: WallFader): FocusPods {
 
   // ---- Pintu kaca geser otomatis ----
   const door = slidingGlassDoor({ name: 'Focus_Sliding_Door', span: ROOM_FOCUS.northDoor, wallZ: -ROOM_FOCUS.halfZ + 0.12, sense: FOCUSPODS.doorSense, parent: group });
+  shell.walls.north.add(door.group);
 
   const toWorldSpot = (x: number, z: number, rotY = 0): Spot => {
     const v = shell.local(x, 0, z);

@@ -189,7 +189,7 @@ export class WallFader {
         if (!mesh.userData.fadeOwned) {
           const own = (m: THREE.Material) => {
             let c = w.clones.get(m);
-            if (!c) { c = m.clone(); w.clones.set(m, c); }
+            if (!c) { c = m.clone(); c.userData.collisionGlass = m.transparent && m.opacity < 0.8; w.clones.set(m, c); }
             return c;
           };
           mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material);

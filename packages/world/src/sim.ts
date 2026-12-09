@@ -20,9 +20,10 @@ import {
 import {
   AGENT_3D_POSITIONS, BOARDROOM_SEATS, COLLABPODS, COMMONS, DOOR_MUTEX_GAP_S, FOCUSPODS, GARDEN, LOUNGE,
   MEETING_DEPART_GAP_S, MEETING_GATHER_TIMEOUT_S, MEETING_PRESENT_S, MEETING_SEAT_ASSIGNMENT, MEETING_SESSION_S,
-  PANTRY, STUDIO, WALK_SPEED, WORKSHOP, type Pt, type Spot,
+  PANTRY, ROOM_MAIN, STUDIO, WALK_SPEED, WORKSHOP, type Pt, type Spot,
 } from './layout';
 import { pathLength, segLen, type BuildingNav, type NavPt } from './navigation';
+import { AVATAR_SEPARATION, visitorStepFraction } from './visitorCollision';
 import { createRng, type Rng } from './rng';
 import { boardroom, createFloor1Nav, deskSeat, floor1Spots, type ChairRig, type DeskSeat, type Floor1Spots } from './spots';
 
@@ -130,6 +131,12 @@ interface SimAgent {
   walkSeg: number;
   walkT: number;
   gateSeg: number;
+  doorwayYield?: {
+    centerX: number;
+    path: Pt[];
+    index: number;
+    returning: boolean;
+  };
   hasCup: boolean;
   hasDoc: boolean;
   bubbleText: string | null;
@@ -346,6 +353,94 @@ export class WorldSim {
     if (a) a.status = status;
   }
 
+  private visitors: readonly Pt[] = [];
+
+  setVisitors(points: readonly Pt[]) {
+    this.visitors = points;
+  }
+
+  /** Terima langkah pengunjung terhadap posisi agen pada tick server terbaru. */
+  acceptVisitor(from: Pt | null, target: Pt): Pt | null {
+    let fraction = 1;
+    for (const agent of this.agents.values()) {
+      if (!agent.vis) continue;
+      if (!from) {
+        if (Math.hypot(target.x - agent.x, target.z - agent.z) < AVATAR_SEPARATION) return null;
+      } else {
+        fraction = Math.min(fraction, visitorStepFraction(from, target, agent));
+      }
+    }
+    if (!from || fraction === 1) return target;
+    return { x: from.x + (target.x - from.x) * fraction, z: from.z + (target.z - from.z) * fraction };
+  }
+
+  /** Kosongkan bukaan Ruang Kerja melalui sisi dinding tempat agen berada. */
+  private yieldAtWorkspaceDoor(agent: SimAgent, dt: number) {
+    const wallZ = ROOM_MAIN.southWallZ;
+    let yielding = agent.doorwayYield;
+    if (!yielding) {
+      for (const span of ROOM_MAIN.southDoors) {
+        const centerX = (span.xMin + span.xMax) / 2;
+        if (Math.abs(agent.x - centerX) > 0.55 || Math.abs(agent.z - wallZ) > 1.6) continue;
+        const visitor = this.visitors.find(p =>
+          Math.abs(p.x - centerX) < 1.0 && Math.abs(p.z - wallZ) < 1.9
+          && segLen(agent, p) < 1.65);
+        if (!visitor) continue;
+
+        // Mundur melalui bukaan bila sudah berada di ambang. Geser hanya setelah
+        // seluruh lingkaran agen berada di luar tebal dinding.
+        const side = Math.abs(agent.z - wallZ) < 0.36
+          ? (visitor.z >= agent.z ? -1 : 1)
+          : Math.sign(agent.z - wallZ);
+        const bend = { x: agent.x, z: wallZ + side * Math.max(0.72, Math.abs(agent.z - wallZ)) };
+        // Sisi luar bukaan menjaga jalur antara pintu dan lorong tengah tetap bebas.
+        const direction = Math.sign(centerX - ROOM_MAIN.origin.x);
+        const pockets = [1.43, 2.05, 2.67].map(offset => ({ x: centerX + direction * offset, z: bend.z }));
+        const pocket = pockets.find(point => [...this.agents.values()].every(other => {
+          if (other === agent || !other.vis) return true;
+          const reserved = other.doorwayYield?.path[1] ?? other;
+          return segLen(point, reserved) >= AVATAR_SEPARATION;
+        }));
+        if (!pocket) continue;
+        yielding = { centerX, path: [bend, pocket, bend, this.currentPos(agent)], index: 0, returning: false };
+        agent.doorwayYield = yielding;
+        break;
+      }
+    }
+    if (!yielding) return false;
+
+    if (yielding.index === 2 && !yielding.returning) {
+      if (this.visitors.some(p => Math.abs(p.x - yielding.centerX) < 1.3 && Math.abs(p.z - wallZ) < 2.05)) {
+        agent.gateWait = true;
+        return true;
+      }
+      yielding.returning = true;
+    }
+    const target = yielding.path[yielding.index]!;
+    const distance = segLen(agent, target);
+    const step = distance === 0 ? 1 : Math.min(1, WALK_SPEED * dt / distance);
+    const point = { x: agent.x + (target.x - agent.x) * step, z: agent.z + (target.z - agent.z) * step };
+    const allowed = this.visitorFraction(agent, point);
+    if (distance > 0.001 && allowed > 0) agent.rotY = Math.atan2(point.x - agent.x, point.z - agent.z);
+    agent.x += (point.x - agent.x) * allowed;
+    agent.z += (point.z - agent.z) * allowed;
+    agent.gateWait = allowed === 0;
+    if (step === 1 && allowed === 1) {
+      yielding.index++;
+      if (yielding.index === yielding.path.length) agent.doorwayYield = undefined;
+    }
+    return true;
+  }
+
+  private visitorFraction(from: Pt, to: Pt) {
+    let fraction = 1;
+    // Snapshot agen dibulatkan ke sentimeter pada kedua sumbu.
+    for (const visitor of this.visitors) {
+      fraction = Math.min(fraction, visitorStepFraction(from, to, visitor, AVATAR_SEPARATION + 0.01));
+    }
+    return fraction;
+  }
+
   handleEvent(ev: WorldEvent) {
     if (ev.kind === 'say') {
       const a = this.agents.get(ev.agentId);
@@ -552,6 +647,7 @@ export class WorldSim {
   }
   private setWalk(agentId: string, a: SimAgent, path: NavPt[]) {
     this.leaveGate(agentId);
+    a.doorwayYield = undefined;
     a.walkPath = path;
     a.walkSeg = 0;
     a.walkT = 0;
@@ -623,8 +719,9 @@ export class WorldSim {
     this.say(a, clipText(text, 90), 4.5, true);
   }
   private startArrival(agentId: string, a: SimAgent) {
-    this.leaveAmbient(agentId);
     const s = this.spots.lobbySpawn;
+    if (this.visitors.some(p => Math.hypot(s.x - p.x, s.z - p.z) <= AVATAR_SEPARATION + 0.01)) return;
+    this.leaveAmbient(agentId);
     a.departAt = undefined;
     a.state = 'walk_in_from_lobby';
     a.stateTime = 0;
@@ -1480,14 +1577,17 @@ export class WorldSim {
         const seg = a.walkPath[a.walkSeg];
         const next = a.walkPath[a.walkSeg + 1];
         if (!seg || !next) { this.handleArrival(agentId, a); break; }
+        if (this.yieldAtWorkspaceDoor(a, dt)) break;
         if (seg.gate && a.gateSeg !== a.walkSeg) {
           if (!this.passGate(agentId, seg.gate)) {
             const qi = Math.max(0, this.gateOf(seg.gate).waiting.indexOf(agentId));
             const prev = a.walkPath[a.walkSeg - 1] ?? seg;
             const ddx = seg.x - prev.x, ddz = seg.z - prev.z;
             const dl = Math.hypot(ddx, ddz) || 1;
-            a.x = seg.x - (ddx / dl) * 0.75 * qi;
-            a.z = seg.z - (ddz / dl) * 0.75 * qi;
+            const queueSpot = { x: seg.x - (ddx / dl) * 0.75 * qi, z: seg.z - (ddz / dl) * 0.75 * qi };
+            const allowed = this.visitorFraction(a, queueSpot);
+            a.x += (queueSpot.x - a.x) * allowed;
+            a.z += (queueSpot.z - a.z) * allowed;
             a.rotY = Math.atan2(next.x - seg.x, next.z - seg.z);
             a.gateWait = true;
             break;
@@ -1496,16 +1596,22 @@ export class WorldSim {
         }
         const sLen = segLen(seg, next);
         if (sLen < 0.01) { a.walkSeg++; a.walkT = 0; break; }
-        a.walkT += (WALK_SPEED * dt) / sLen;
-        let t = a.walkT;
+        const t = Math.min(1, a.walkT + (WALK_SPEED * dt) / sLen);
+        const target = { x: seg.x + (next.x - seg.x) * t, z: seg.z + (next.z - seg.z) * t };
+        const allowed = this.visitorFraction(a, target);
+        a.x += (target.x - a.x) * allowed;
+        a.z += (target.z - a.z) * allowed;
+        if (allowed < 1) {
+          a.walkT += (t - a.walkT) * allowed;
+          a.gateWait = true;
+          break;
+        }
+        a.walkT = t;
         if (a.walkT >= 1) {
-          t = 1;
           a.walkT = 0;
           a.walkSeg++;
           if (a.walkSeg >= a.walkPath.length - 1) { this.handleArrival(agentId, a); break; }
         }
-        a.x = seg.x + (next.x - seg.x) * t;
-        a.z = seg.z + (next.z - seg.z) * t;
         const dx = next.x - seg.x, dz = next.z - seg.z;
         if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) a.rotY = Math.atan2(dx, dz);
         break;

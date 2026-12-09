@@ -118,6 +118,7 @@ export class AvatarRig {
     this.mesh.geometry = buildAvatarGeometry(cfg, extras);
     old.dispose();
     this.layoutBones();
+    this.mesh.skeleton.dispose();
     this.bind();
     this.setFirstPerson(this.firstPerson);
   }

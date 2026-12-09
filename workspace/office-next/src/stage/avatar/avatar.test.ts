@@ -76,6 +76,37 @@ describe('Geometri avatar', () => {
     }
   });
 
+  it('membangun seluruh 16.128 kombinasi bentuk F5 dengan kulit dan warna yang valid', () => {
+    const accessorySets = Array.from({ length: 16 }, (_, mask) => ({
+      glasses: Boolean(mask & 1), headphones: Boolean(mask & 2),
+      lanyard: Boolean(mask & 4), tie: Boolean(mask & 8),
+    }));
+    let count = 0;
+    for (const body of AVATAR_BODIES)
+    for (const hair of AVATAR_HAIRS)
+    for (const top of AVATAR_TOPS)
+    for (const bottom of AVATAR_BOTTOMS)
+    for (const shoes of AVATAR_SHOES)
+    for (const acc of accessorySets) {
+      const cfg: AvatarConfig = {
+        ...DEFAULT_AVATAR, body, hair, top, bottom, shoes, acc,
+        skin: count % 8, hairColor: count % 8, topColor: count % 12, bottomColor: count % 12,
+      };
+      const g = buildAvatarGeometry(AvatarConfigSchema.parse(cfg));
+      const position = g.getAttribute('position');
+      const index = g.getIndex();
+      g.computeBoundingBox();
+      const minY = g.boundingBox!.min.y;
+      const maxY = g.boundingBox!.max.y;
+      g.dispose();
+      if (!index?.count || !position.count || !Number.isFinite(maxY) || minY < -0.01 || maxY < 1.68 || maxY > 1.85) {
+        throw new Error(`Geometri avatar tidak valid: ${JSON.stringify(cfg)}`);
+      }
+      count++;
+    }
+    expect(count).toBe(16_128);
+  }, 90_000);
+
   it('agen ringan: < 3.000 segitiga per avatar, satu material', () => {
     const rig = new AvatarRig(agentAvatarConfig('bima', 'Bima'), { trim: AGENT_UNIFORM.trim, idColor: 0xd9735f }, shared);
     const tris = (rig.mesh.geometry.index?.count ?? 0) / 3;

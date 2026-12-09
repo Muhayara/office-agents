@@ -184,7 +184,7 @@ export function buildParts(cfg: AvatarConfig, extras: BuildExtras = {}): Part[] 
   // ---- Leher & kepala (headMesh: disembunyikan di FPV dengan skala 0) ----
   if (cfg.hair === 'hijab') {
     const hm = pick(CLOTH_PALETTE, cfg.hairColor);
-    add('neck', hm, cyl(0.17 * sw, 0.085, -0.1, 0.12, 14, 0.85));
+    add('neck', hm, cyl(0.12 * sw, 0.079, -0.065, 0.12, 14, 0.92));
   } else {
     add('neck', skin, cyl(0.05, 0.047, -0.02, 0.11, 8));
   }
@@ -281,8 +281,9 @@ function addHair(add: (b: BoneName, c: number, g: THREE.BufferGeometry) => void,
       const hm = pick(CLOTH_PALETTE, cfg.hairColor);
       // Tudung menutupi kepala kecuali wajah (bukaan ±50° di depan, sumbu +Z = phi π/2).
       const open = 0.95;
-      add('headMesh', hm, ell(S * 0.98, S * 1.18, S * 1.08, 0, H + 0.004, -0.008, 16, 10, Math.PI / 2 + open, Math.PI * 2 - open * 2, 0, Math.PI * 0.8));
-      add('headMesh', hm, ell(S * 0.99, S * 0.5, S * 1.0, 0, H + 0.055, 0.0, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.5)); // dahi
+      const forehead = 0.99;
+      add('headMesh', hm, ell(S * 0.98, S * 1.18, S * 1.08, 0, H + 0.004, -0.008, 16, 8, Math.PI / 2 + open, Math.PI * 2 - open * 2, forehead - 0.08, Math.PI * 0.8 - forehead));
+      add('headMesh', hm, ell(S, S * 1.2, S * 1.1, 0, H + 0.005, -0.008, 24, 6, 0, Math.PI * 2, 0, forehead));
       return;
     }
   }

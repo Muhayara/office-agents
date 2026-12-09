@@ -13,7 +13,7 @@ import { createOfficeHttpServer } from '../http-server';
 import { SESSION_COOKIE_NAME, createSessionValue, loadAuthConfig } from '../security/auth';
 import { WORLD_MAX_PER_IP, WorldDirector } from './world-director';
 
-/** F2: kanal dunia bersama — publik menonton tanpa login, teks asli disamarkan, hanya ping diterima. */
+/** F2: kanal dunia bersama — publik menonton tanpa login, teks asli disamarkan, posisi penjelajah memerlukan login. */
 
 const CEO = 'ceo-token-'.padEnd(40, 'x');
 const servers: http.Server[] = [];
@@ -96,7 +96,7 @@ describe('Kanal /ws/world (F2)', () => {
     expect(texts(pub).some((t) => (PUBLIC_REDACTED_LINES as readonly string[]).includes(t))).toBe(true);
   });
 
-  it('hanya ping yang diterima (pong membawa jam server); pesan lain memutus koneksi', async () => {
+  it('ping publik mendapat jam server; pesan tak dikenal memutus koneksi', async () => {
     const { port } = await setup();
     const a = await connect(port);
     a.ws.send(JSON.stringify({ t: 'ping', c: 42 }));
@@ -111,6 +111,32 @@ describe('Kanal /ws/world (F2)', () => {
     b.ws.send('x'.repeat(4096));
     await wait(80);
     expect(b.closeCode).toBe(1009);
+  });
+
+  it('agen menunggu pengunjung di Lobi lalu melanjutkan setelah posisi kedaluwarsa', async () => {
+    const { port, auth, director, advance } = await setup();
+    const pub = await connect(port);
+    const player = await connect(port, { Cookie: `${SESSION_COOKIE_NAME}=${createSessionValue(auth, 'ceo')}` });
+    const spawn = director.sim.spots.lobbySpawn;
+    const presence = JSON.stringify({ t: 'visitor', x: spawn.x, z: spawn.z });
+    pub.ws.send(presence);
+    await wait(40);
+    expect(pub.closeCode).toBe(1008);
+    director.sim.setStatus('bima', 'working');
+    advance(1000);
+    director.sim.debug.leave('bima');
+    director.sim.setStatus('bima', 'offline');
+    // Pertahankan heartbeat selama agen menuju karpet, seperti pemain yang diam.
+    for (let i = 0; i < 40; i++) {
+      player.ws.send(presence);
+      await wait(5);
+      advance(500);
+    }
+    const bima = () => director.sim.frame().agents.find(a => a.id === 'bima')!;
+    expect(bima().gateWait).toBe(true);
+    expect(Math.hypot(bima().x - spawn.x, bima().z - spawn.z)).toBeCloseTo(0.51, 3);
+    advance(4000);
+    expect(bima().state).toBe('away');
   });
 
   it('batas koneksi per IP & Origin asing ditolak', async () => {

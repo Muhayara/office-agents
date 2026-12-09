@@ -144,6 +144,30 @@ describe('Login Google & peran (F4)', () => {
     expect(cb2.headers.location).toBe('/?login_error=blocked');
   });
 
+  it('menyimpan profil avatar per akun Google dan mencabut akses setelah diblokir', async () => {
+    const { port, auth, users } = await setup();
+    const first = users.upsertGoogle({ sub: 'first', name: 'Nara', email: 'first@example.test' });
+    const second = users.upsertGoogle({ sub: 'second', name: 'Dewi', email: 'second@example.test' });
+    const cookie = (id: string) => `${SESSION_COOKIE_NAME}=${createUserSessionValue(auth, id)}`;
+    const avatar = {
+      v: 1, body: 'ramping', height: 1, skin: 4, hair: 'ikal', hairColor: 2,
+      top: 'kaos', topColor: 8, innerColor: 1, bottom: 'chino', bottomColor: 0,
+      shoes: 'loafer', shoesColor: 2, acc: { glasses: true, headphones: false, lanyard: false, tie: false },
+      name: 'Nara',
+    };
+    const path = '/api/me/avatar';
+    expect((await req(port, { method: 'PUT', path, headers: { Cookie: cookie(first.id), 'Content-Type': 'application/json' },
+      body: JSON.stringify(avatar) })).status).toBe(200);
+    expect(JSON.parse((await req(port, { path, headers: { Cookie: cookie(second.id) } })).body)).toEqual({ avatar: null });
+    const ceo = await ceoCookie(port);
+    const update = (patch: object) => req(port, { method: 'POST', path: '/api/users/update',
+      headers: { Cookie: ceo, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: first.id, ...patch }) });
+    expect((await update({ role: 'employee' })).status).toBe(200);
+    expect(JSON.parse((await req(port, { path, headers: { Cookie: cookie(first.id) } })).body)).toEqual({ avatar });
+    expect((await update({ blocked: true })).status).toBe(200);
+    expect((await req(port, { path, headers: { Cookie: cookie(first.id) } })).status).toBe(401);
+  });
+
   it('menolak state palsu, cookie OAuth hilang/dipalsukan, nonce dari sesi lain, aud lain, dan token kedaluwarsa', async () => {
     const { port, tokenState } = await setup();
     const a = await begin(port);

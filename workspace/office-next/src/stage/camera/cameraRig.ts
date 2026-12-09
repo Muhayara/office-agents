@@ -67,6 +67,7 @@ export class CameraRig {
   onModeChange?: (mode: CameraMode) => void;
 
   private dom: HTMLElement;
+  private inputEnabled = true;
   private keys = new Set<string>();
   private yaw = 0;
   private pitch = 0;
@@ -164,9 +165,15 @@ export class CameraRig {
     }
     this.pristine = false;
     this.mode = mode;
-    this.controls.enabled = mode === 'iso';
+    this.controls.enabled = this.inputEnabled && mode === 'iso';
     this.keys.clear();
     this.onModeChange?.(mode);
+  }
+
+  setInputEnabled(enabled: boolean) {
+    this.inputEnabled = enabled;
+    this.controls.enabled = enabled && this.mode === 'iso';
+    this.onBlur();
   }
 
   toggle() {
@@ -366,7 +373,7 @@ export class CameraRig {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.mode !== 'free' || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
+    if (!this.inputEnabled || this.mode !== 'free' || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
     const handled = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'];
     if (!handled.includes(e.code)) return;
     this.keys.add(e.code);
@@ -382,14 +389,14 @@ export class CameraRig {
   };
 
   private onPointerDown = (e: PointerEvent) => {
-    if (this.mode !== 'free') return;
+    if (!this.inputEnabled || this.mode !== 'free') return;
     this.dragging = true;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    if (this.mode !== 'free' || !this.dragging) return;
+    if (!this.inputEnabled || this.mode !== 'free' || !this.dragging) return;
     const dx = e.clientX - this.lastX;
     const dy = e.clientY - this.lastY;
     this.lastX = e.clientX;
@@ -406,7 +413,7 @@ export class CameraRig {
   };
 
   private onWheel = (e: WheelEvent) => {
-    if (this.mode !== 'free') return;
+    if (!this.inputEnabled || this.mode !== 'free') return;
     e.preventDefault();
     this.tween = null;
     this.markManual();

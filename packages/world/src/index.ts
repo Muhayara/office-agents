@@ -10,3 +10,4 @@ export * from './spots';
 export * from './sim';
 export * from './wire';
 export * from './events';
+export * from './visitorCollision';
