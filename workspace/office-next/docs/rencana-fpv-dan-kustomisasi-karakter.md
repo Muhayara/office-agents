@@ -803,3 +803,25 @@ Pada uji WebGL, Bima, Sari, dan Satria dijadwalkan berurutan rapat menuju pintu 
 | TPV | 113,08 cm (418 frame) | 137,00 cm (322 tick) |
 
 Setiap putaran yang dilaporkan memakai server uji baru. Dalam percobaan yang menjalankan kedua mode berturut-turut pada server yang sama, pengemudi FPV mencapai batas waktu sebelum tiba di titik pemicu dekat pintu timur.
+
+### 10.14 F6 — TPV lalu FPV pada server yang sama
+
+Timeout berhasil direproduksi sebelum perbaikan. Saat FPV dimulai setelah TPV, Bima, Sari, dan Satria kembali dari Lobi dengan status `walk_in_from_lobby`. Mereka tertahan di Jalan Utama pada sekitar X 3,06 dan Z 6,20. Pemain tertahan di X 3,25 dan Z 6,67, sebelum pemicu uji di pintu timur. Gerak menyamping agen mendekatkan mereka ke pemain, sehingga tabrakan menahan keduanya. WorldSim sekarang menggeser agen yang berada di Jalan Utama menjauh dari pengunjung yang datang dari selatan sebelum mengarahkan agen ke titik tunggu di sisi bukaan.
+
+Putaran Chromium WebGL Intel memakai satu WorldDirector dan satu sesi pengunjung. TPV langsung diikuti FPV dengan jeda pergantian yang sama seperti reproduksi. Ketiga agen masih dalam siklus datang dari Lobi saat FPV mulai. Saat pemain mencapai area pintu timur di masing-masing putaran, pengujian menjadwalkan tiga agen mendekat dari dalam Ruang Kerja. Ketiganya memberi jalan dan melanjutkan langkah setelah pemain lewat. Pemain mengikuti rute langsung dari Lobi tanpa pengalihan.
+
+| Mode | Minimum pada frame WebGL | Minimum pada tick server |
+|---|---:|---:|
+| TPV | 123,02 cm (419 frame) | 147,91 cm (307 tick) |
+| FPV setelah TPV | 50,51 cm (428 frame) | 51,00 cm (321 tick) |
+
+### 10.15 F6 — TPV lalu FPV lewat pintu barat Ruang Kerja
+
+Satu WorldDirector dan satu sesi pengunjung dipakai untuk dua perjalanan berurutan dari Lobi menggunakan Chromium WebGL. Pengemudi uji menahan tombol maju dan mengikuti rute tetap lewat pintu barat. Pada kedua putaran, pemain melewati bukaan di sekitar X −3,25 dan Z 4,85 tanpa pengalihan rute. Bima, Sari, dan Satria dijadwalkan mendekati pintu dari dalam Ruang Kerja. Telemetri server mencatat ketiganya menunggu dan kembali berjalan setelah pemain lewat.
+
+| Mode | Minimum pada frame WebGL | Minimum pada tick server | Simulasi saat tiba |
+|---|---:|---:|---:|
+| TPV | 114,12 cm (496 frame) | 137,51 cm (357 tick) | 21,55 detik |
+| FPV setelah TPV | 50,02 cm (512 frame) | 60,20 cm (374 tick) | 38,40 detik |
+
+Ambang 50 cm diperiksa pada sampel sebelum pembulatan. Kedua putaran selesai tanpa galat JavaScript pada halaman.

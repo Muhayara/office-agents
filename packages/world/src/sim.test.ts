@@ -119,6 +119,29 @@ describe('@office/world WorldSim (F2)', () => {
     expect(bima().state).toBe('away');
   });
 
+  it('agen dari Lobi menjauh sebelum menyamping di Jalan Utama saat pemain mendekati pintu timur', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    sim.setStatus('bima', 'working');
+    run(sim, 1);
+    sim.debug.arrive('bima');
+
+    const visitor = { x: 3.25, z: 6.665 };
+    sim.setVisitors([visitor]);
+    const bima = () => sim.frame().agents.find(a => a.id === 'bima')!;
+    run(sim, 15, 0.05, () => {
+      expect(Math.hypot(bima().x - visitor.x, bima().z - visitor.z)).toBeGreaterThanOrEqual(0.5);
+    });
+    expect(bima()).toMatchObject({ gateWait: true, state: 'walk_in_from_lobby' });
+    expect(bima().x).toBeGreaterThan(4.8);
+    expect(bima().z).toBeLessThan(6.2);
+
+    const waiting = bima();
+    sim.setVisitors([{ x: 0, z: 1 }]);
+    run(sim, 0.6);
+    expect(bima().gateWait).toBe(false);
+    expect(Math.hypot(bima().x - waiting.x, bima().z - waiting.z)).toBeGreaterThan(1);
+  });
+
   it('langkah pemain yang terlambat tidak dapat melewati agen di server', () => {
     const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
     const agent = sim.frame().agents.find(a => a.id === 'bima')!;

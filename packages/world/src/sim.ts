@@ -392,7 +392,13 @@ export class WorldSim {
         const side = Math.abs(agent.z - wallZ) < 0.36
           ? (visitor.z >= agent.z ? -1 : 1)
           : Math.sign(agent.z - wallZ);
-        const bend = { x: agent.x, z: wallZ + side * Math.max(0.72, Math.abs(agent.z - wallZ)) };
+        let clearanceZ = wallZ + side * Math.max(0.72, Math.abs(agent.z - wallZ));
+        if (side > 0 && visitor.z > agent.z && agent.z > wallZ + 0.72) {
+          // Di Jalan Utama, jauhi pengunjung yang datang dari selatan sebelum
+          // bergeser melintasi sumbu bukaan menuju titik tunggu di timur/barat.
+          clearanceZ = wallZ + 0.72;
+        }
+        const bend = { x: agent.x, z: clearanceZ };
         // Sisi luar bukaan menjaga jalur antara pintu dan lorong tengah tetap bebas.
         const direction = Math.sign(centerX - ROOM_MAIN.origin.x);
         const pockets = [1.43, 2.05, 2.67].map(offset => ({ x: centerX + direction * offset, z: bend.z }));
