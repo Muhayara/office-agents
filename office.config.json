@@ -50,10 +50,13 @@
       "color": "#E9A23B",
       "desk": { "x": 6, "y": 3 },
       "driver": "api",
-      "model": "ag/gemini-3.8-flash-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/gemini-4-argon-high",
-        "ag/claude-sonnet-5-5-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 350,
@@ -69,10 +72,13 @@
       "color": "#63C3D9",
       "desk": { "x": 10, "y": 3 },
       "driver": "api",
-      "model": "ag/gemini-3.8-flash-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/gemini-4-argon-high",
-        "ag/claude-sonnet-5-5-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 300,
@@ -88,10 +94,13 @@
       "color": "#A8C46B",
       "desk": { "x": 10, "y": 7 },
       "driver": "api",
-      "model": "ag/gemini-3.8-flash-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/claude-sonnet-5-5-high",
-        "ag/gemini-4-argon-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 300,
@@ -107,11 +116,13 @@
       "color": "#D9735F",
       "desk": { "x": 6, "y": 7 },
       "driver": "api",
-      "model": "ag/claude-opus-5-5-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/claude-sonnet-5-5-high",
-        "ag/gemini-4-argon-high",
-        "ag/gemini-3.8-flash-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 250,
@@ -127,11 +138,13 @@
       "color": "#5B9BD5",
       "desk": { "x": 6, "y": 11 },
       "driver": "api",
-      "model": "ag/claude-opus-5-5-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/claude-sonnet-5-5-high",
-        "ag/gemini-4-argon-high",
-        "ag/gemini-3.8-flash-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 250,
@@ -147,11 +160,13 @@
       "color": "#9B7EDE",
       "desk": { "x": 14, "y": 5 },
       "driver": "api",
-      "model": "ag/claude-sonnet-5-5-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/gemini-4-argon-high",
-        "ag/claude-opus-5-5-high",
-        "ag/gemini-3.8-flash-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 250,
@@ -167,10 +182,13 @@
       "color": "#F29F67",
       "desk": { "x": 14, "y": 9 },
       "driver": "api",
-      "model": "ag/gemini-4-argon-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/claude-sonnet-5-5-high",
-        "ag/gemini-3.8-flash-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 250,
@@ -186,10 +204,13 @@
       "color": "#C58BB0",
       "desk": { "x": 3, "y": 5 },
       "driver": "api",
-      "model": "ag/gemini-4-argon-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/claude-sonnet-5-5-high",
-        "ag/gemini-3.8-flash-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 300,
@@ -205,10 +226,13 @@
       "color": "#4ECDC4",
       "desk": { "x": 3, "y": 9 },
       "driver": "api",
-      "model": "ag/gemini-3.8-flash-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/gemini-4-argon-high",
-        "ag/claude-sonnet-5-5-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 300,
@@ -224,10 +248,13 @@
       "color": "#E05A47",
       "desk": { "x": 3, "y": 13 },
       "driver": "api",
-      "model": "ag/claude-sonnet-5-5-high",
+      "model": "gemini-3.8-flash",
       "fallbacks": [
-        "ag/gemini-4-argon-high",
-        "ag/gemini-3.8-flash-high"
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest"
       ],
       "toolMode": "tools",
       "dailyCap": 250,

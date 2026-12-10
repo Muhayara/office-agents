@@ -5,6 +5,12 @@ import { parseOfficeConfig } from '@office/shared';
 import { OfficeDb } from './db';
 import { OfficeCore } from './core/office-core';
 import { ApiDriver } from './drivers/api-driver';
+import { GeminiDriver } from './drivers/gemini-driver';
+import {
+  GeminiKeyPool,
+  loadGeminiKeysFromEnv,
+  loadGeminiModelsFromEnv,
+} from './drivers/gemini-pool';
 import { MockDriver } from './drivers/mock-driver';
 import { OfficeScheduler } from './core/scheduler';
 import { startMcpHttpServer } from './mcp-server';
@@ -72,8 +78,19 @@ try {
   else throw err;
 }
 
-const useMock = process.env.OFFICE_DRIVER === 'mock';
-const driver = useMock ? new MockDriver(core) : new ApiDriver(core);
+const requestedDriver = (process.env.OFFICE_DRIVER ?? '').trim().toLowerCase();
+const geminiKeys = loadGeminiKeysFromEnv(process.env);
+const geminiModels = loadGeminiModelsFromEnv(process.env);
+const useMock = requestedDriver === 'mock';
+const useGemini =
+  !useMock &&
+  (requestedDriver === 'gemini' || (requestedDriver !== 'api' && geminiKeys.length > 0));
+
+const driver = useMock
+  ? new MockDriver(core)
+  : useGemini
+    ? new GeminiDriver(core, new GeminiKeyPool({ keys: geminiKeys, models: geminiModels }))
+    : new ApiDriver(core);
 const scheduler = new OfficeScheduler(core, driver);
 
 // Hosting publik (Tailscale Funnel): proxy lokal tepercaya + UI hasil build dari port yang sama.
@@ -107,6 +124,13 @@ server.listen(port, bindHost, () => {
   console.log(google
     ? `[Office Server] Login Google aktif (redirect ${(google.cfg.redirectUris ?? [google.cfg.redirectUri]).join(', ')})`
     : '[Office Server] Login Google nonaktif (isi GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET di .env)');
+  console.log(
+    useMock
+      ? '[Office Server] Driver AI: MockDriver (tanpa panggilan LLM)'
+      : useGemini
+        ? `[Office Server] Driver AI: Gemini API (${geminiKeys.length} key, rantai: ${geminiModels.join(' -> ')})`
+        : `[Office Server] Driver AI: Gateway OpenAI-compatible (${config.gateway.baseUrl})`,
+  );
   if (auth.viewerToken) {
     console.log('[Office Server] Token pengunjung (view-only) aktif dari OFFICE_VIEWER_TOKEN');
   }

@@ -1,6 +1,6 @@
 # CLAUDE.md — Project Briefing & Instructions for Claude Code
 > **Project:** Office Agents 3D (Virtual AI Office & Meja Dispatch)  
-> **Workspace Root:** `P:\gemini-lab\office`  
+> **Workspace Root:** `/home/kai/projek/office`  
 > **Author:** `Muhayara <hafizhajah777@gmail.com>`  
 > **Primary Language:** Indonesian (Bahasa Indonesia) for UI text, agent dialogs, and commit messages.
 
@@ -17,7 +17,7 @@
 ## 2. Monorepo Architecture
 
 ```text
-P:\gemini-lab\office\
+/home/kai/projek/office/
 ├── packages/
 │   ├── shared/                 # @office/shared — Shared TypeScript types, Zod schemas, MCP tools, permissions
 │   └── world/                  # @office/world (F2) — pure TS, no Three.js: layout.ts, navigation.ts, dialogues.ts,
@@ -25,7 +25,7 @@ P:\gemini-lab\office\
 │                               #   sim.ts (WorldSim: every agent routine/state machine), wire.ts (/ws/world protocol), events.ts
 ├── apps/
 │   ├── server/                 # @office/server — node:http + ws (:7420) + MCP (:7421) + node:sqlite WAL, run with tsx
-│   │   └── src/                # Core engine, git service, scheduler, prompt builders
+│   │   └── src/                # Core engine, git service, scheduler, prompt builders, drivers (GeminiDriver + GeminiKeyPool, ApiDriver, MockDriver)
 │   │       ├── http-server.ts  # HTTP/WS routes, session + Google login, /api/users, Host/Origin checks, body limits
 │   │       ├── users.ts        # Google accounts table (guest / employee / blocked)
 │   │       ├── world/world-director.ts # F2: authoritative WorldSim (20 Hz) + public /ws/world channel (10 Hz snapshots)
@@ -147,7 +147,7 @@ P:\gemini-lab\office\
 # Typecheck entire monorepo (shared, server, web, office-next)
 npm run typecheck
 
-# Run Vitest test suites (115 tests: @office/world 8 + server 85 + office-next avatar/eye/explorer 22 via `npm run test:avatar`)
+# Run Vitest test suites (131 tests: @office/world 13 + server 94 + office-next 24 via `npm run test:avatar`)
 npm test
 
 # Public office (Tailscale Funnel): build UI, start 9router + server serving dist on 7420, open the funnel
