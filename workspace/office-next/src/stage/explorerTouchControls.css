@@ -1,0 +1,88 @@
+.explorer-touch { display: none; }
+.explorer-canvas-active > canvas { touch-action: none; }
+
+@media (any-pointer: coarse) {
+  .explorer-desktop-controls { display: none !important; }
+  .explorer-touch {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    pointer-events: none;
+    color: #f5f8fc;
+    font-family: inherit;
+  }
+  .explorer-touch :is(button, .explorer-stick) {
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .explorer-touch button {
+    color: inherit;
+    background: #172737ef;
+    border: 1px solid #88a5bc;
+    border-radius: 10px;
+  }
+  .explorer-tap-walk {
+    position: absolute;
+    top: 10px;
+    right: max(12px, env(safe-area-inset-right));
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .explorer-tap-walk[aria-pressed="true"] {
+    background: #c0eaff;
+    color: #122637;
+  }
+  .explorer-stick {
+    position: absolute;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    inline-size: clamp(84px, 25vw, 116px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    border: 1px solid #a8bfd6;
+    background: #142536b8;
+  }
+  .explorer-stick::before {
+    content: '';
+    position: absolute;
+    inset: 18%;
+    border: 1px solid #87a8c47d;
+    border-radius: inherit;
+  }
+  .explorer-stick span {
+    width: 42%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #bed9ef;
+    border: 2px solid #ebf6ff;
+    box-shadow: 0 2px 7px #0b1622cc;
+  }
+  .explorer-touch-actions {
+    position: absolute;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: flex;
+    gap: 8px;
+  }
+  .explorer-touch-actions button {
+    display: grid;
+    place-content: center;
+    gap: 2px;
+    min-width: 56px;
+    min-height: 54px;
+  }
+  .explorer-touch-actions small { font-size: 10px; }
+  .explorer-touch-actions b { font-size: 17px; }
+  .explorer-interaction-hint { bottom: max(124px, calc(env(safe-area-inset-bottom) + 118px)) !important; }
+}
+
+@media (any-pointer: coarse) and (max-height: 480px) {
+  .explorer-stick { inline-size: 82px; }
+  .explorer-interaction-hint { bottom: 16px !important; max-width: calc(100% - 270px) !important; }
+}

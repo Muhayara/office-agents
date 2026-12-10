@@ -1,3 +1,5 @@
+import { ExplorerTouchControls } from './ExplorerTouchControls';
+import { planExplorerRoute } from './avatar/explorerRoute';
 import { FloorCollision } from './floorCollision';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -8,7 +10,7 @@ import { type AvatarConfig, type AgentAppearances, type AgentStatus, type AgentV
 import { OFFICE_ZONES } from '../isometric/coords';
 import type { WorldFeed, WorldView } from '../state/worldFeed';
 import {
-  AVATAR_SEPARATION, visitorStepFraction,
+  AVATAR_SEPARATION, visitorStepFraction, visitorSeats,
   MEETING_STATES,
   atDeskState,
   boardroom as boardroomSpots,
@@ -90,6 +92,7 @@ import { agentAvatarConfig } from './avatar/agentLooks';
 import { createStudioPreview, type StudioPreview } from './avatar/studioPreview';
 import { createV1Shared, V1Avatar } from './avatar/rigV1';
 import { allSeats, seatCalibAt, seatKindFor, type SeatKind } from './avatar/seats';
+import { ExplorerInteractions } from './avatar/explorerInteractions';
 import { chooseLook, type LookTarget, type LookWorld } from './avatar/lookAt';
 
 // ============================================================================
@@ -153,7 +156,9 @@ interface IsometricOfficeStageProps {
   overlay?: React.ReactNode;
   explorer?: AvatarConfig | null;
   firstPerson?: boolean;
+  onToggleExplorerCamera?: () => void;
   employeeAccess?: boolean;
+  onCardRead?: (access: 'granted' | 'denied') => void;
   studio?: boolean;
   studioPreview?: StudioPreview;
   agentAppearances?: AgentAppearances;
@@ -232,12 +237,14 @@ export function IsometricOfficeStage({
   onEyeInfo,
   headBob = true,
   overlay,
-  explorer, firstPerson = false, employeeAccess = false,
+  explorer, firstPerson = false, onToggleExplorerCamera, employeeAccess = false, onCardRead,
   studio: studioMode = false,
   studioPreview,
   agentAppearances,
 }: IsometricOfficeStageProps) {
   const accessRef = useRef(employeeAccess);
+  const cardReadRef = useRef(onCardRead);
+  useEffect(() => { cardReadRef.current = onCardRead; }, [onCardRead]);
   useEffect(() => { accessRef.current = employeeAccess; }, [employeeAccess]);
   const explorerRef = useRef(explorer);
   const firstPersonRef = useRef(firstPerson);
@@ -255,6 +262,15 @@ export function IsometricOfficeStage({
     qualityRef.current = quality;
     applyQualityRef.current?.(quality);
   }, [quality]);
+  const touchPlayer = useRef<ReturnType<typeof spawnLobbyExplorer> | null>(null);
+  const tapWalkRef = useRef(false);
+  const [tapWalk, setTapWalk] = useState(false);
+  const toggleTapWalk = () => {
+    tapWalkRef.current = !tapWalkRef.current;
+    if (!tapWalkRef.current) touchPlayer.current?.cancelRoute();
+    setTapWalk(tapWalkRef.current);
+  };
+  const [interactionHint, setInteractionHint] = useState('');
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [camMode, setCamMode] = useState<CameraMode>('iso');
   // F3: petunjuk Mata Agen tampil 6 dtk setelah masuk (supaya tidak menutupi bubble di atas layar).
@@ -682,6 +698,12 @@ export function IsometricOfficeStage({
     };
     const roomRoots: Record<string, THREE.Object3D> = {main:main.group,bus:bus.group,foyer:foyer.group,boardroom:board.group,manager:manager.group,pantry:pantry.group,lobby:lobby.group,lounge:lounge.group,server:server.group,commons:commons.group,garden:garden.group,workshop:workshop.group,infowall:infoWall.group,collabpods:collabPods.group,studio:studio.group,focus:focusPods.group,access:accessHub.group};
     const collision = new FloorCollision(Object.values(zones));
+    const restrictedDoors = [
+      { zone: zones.manager, door: manager.door, locked: (_: WorldView) => true },
+      { zone: zones.server, door: server.door, locked: (_: WorldView) => true },
+      { zone: zones.board, door: board.door, locked: (world: WorldView) => Boolean(world.props.meeting) },
+      { zone: zones.studio, door: studio.door, locked: (world: WorldView) => world.props.onAir },
+    ];
     for (const room of Object.keys(roomRoots)) dirtyRooms.add(room);
     const collisionZone = (room: string) => zones[(room === 'boardroom' ? 'board' : room) as keyof typeof zones];
     let activeBakeRoom: string | undefined;
@@ -1016,6 +1038,31 @@ export function IsometricOfficeStage({
     const v2Shared = createAvatarShared();
     let previewScene: ReturnType<typeof createStudioPreview> | null = null;
     let player: ReturnType<typeof spawnLobbyExplorer> | null = null;
+    const floorTapRay = new THREE.Raycaster();
+    const tapPointer = new THREE.Vector2();
+    let tapFeedbackUntil = 0;
+    const onFloorTap = (clientX: number, clientY: number) => {
+      if (!tapWalkRef.current || !player) return;
+      const bounds = renderer.domElement.getBoundingClientRect();
+      tapPointer.set((clientX - bounds.left) * 2 / bounds.width - 1, 1 - (clientY - bounds.top) * 2 / bounds.height);
+      player.camera.updateMatrixWorld();
+      floorTapRay.setFromCamera(tapPointer, player.camera);
+      floorTapRay.far = 24;
+      const candidates: THREE.Mesh[] = [];
+      floor1.traverseVisible(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        for (let ancestor: THREE.Object3D | null = object; ancestor; ancestor = ancestor.parent) {
+          if (ancestor === player?.rig.group) return;
+        }
+        candidates.push(object);
+      });
+      const hit = floorTapRay.intersectObjects(candidates, false)[0];
+      const path = hit && hit.point.y >= -0.035 && hit.point.y <= 0.085
+        ? planExplorerRoute(nav, collision, player.rig.group.position, hit.point)
+        : [];
+      player.followRoute(path);
+      tapFeedbackUntil = path.length ? 0 : globalTime + 1.8;
+    };
     let showingStudio = false;
     let previousAppearances: AgentAppearances | undefined;
     const applyAppearances = () => {
@@ -1275,6 +1322,27 @@ export function IsometricOfficeStage({
     const lookTmp = new THREE.Vector3();
     const tvWorld = board.group.localToWorld(new THREE.Vector3(BOARDROOM.tv.x, BOARDROOM.tv.y, BOARDROOM.tv.z));
     const workshopDisplay = workshop.group.localToWorld(new THREE.Vector3(WORKSHOP.display.x, WORKSHOP.display.y, WORKSHOP.display.z));
+    const screenPoint = (room: THREE.Object3D, name: string) => () =>
+      room.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+    const explorerScreen = (label: string, room: THREE.Object3D, name: string) => ({
+      label,
+      point: screenPoint(room, name),
+      front: () => room.getObjectByName(name)!.getWorldDirection(new THREE.Vector3()),
+    });
+    const interactions = new ExplorerInteractions(visitorSeats(worldSpots), worldSpots, [
+      explorerScreen('Info Wall', infoWall.group, 'Command_Screen_Overlay'),
+      explorerScreen('TV KPI', manager.group, 'KPI_Screen'),
+      { label: 'layar Boardroom', point: () => tvWorld, front: () => new THREE.Vector3(1, 0, 0) },
+      explorerScreen('kios Lobi', lobby.group, 'Directory_Screen'),
+      explorerScreen('totem Access Hub', accessHub.group, 'Access_Map_Overlay'),
+    ], collision);
+    let interactionHintShown = '';
+    const showInteractionHint = (hint: string) => {
+      if (hint === interactionHintShown) return;
+      interactionHintShown = hint;
+      setInteractionHint(hint);
+    };
+    const greetingPoint = new THREE.Vector3();
     const lookWorld: LookWorld = {
       frames: [],
       headOf: (id, out) => meshMap.get(id)?.av?.headWorld(out) ?? null,
@@ -1299,7 +1367,9 @@ export function IsometricOfficeStage({
       const idx = agentIdx.get(f.id) ?? 0;
       const kind = seatKindFor(f, roomOfAgent.get(f.id) ?? '');
       const seat = kind ? seatCalibAt(kind, f.x, f.z, worldSpots) : null;
-      const look = av.version === 2 ? chooseLook(f, idx, seat, lookWorld, lookTmp) : NO_LOOK;
+      const look: LookTarget = player && interactions.greeting?.agent === f.id
+        ? { kind: 'point', p: greetingPoint.copy(player.rig.group.position).setY(player.sitting ? 1.1 : 1.55) }
+        : av.version === 2 ? chooseLook(f, idx, seat, lookWorld, lookTmp) : NO_LOOK;
       av.apply(f, { t, dt, seat, look });
       if (hideAgents) av.group.visible = false;
     };
@@ -1398,10 +1468,19 @@ export function IsometricOfficeStage({
       const pending = player && feedRef.current?.pendingAgentPositions?.();
       collision.agents = pending ? agentPts.concat(pending) : agentPts;
       const visitors = player ? [...agentPts, player.rig.group.position] : agentPts;
-      collision.restricted = accessRef.current ? [] : [zones.manager,zones.server,
-        ...(v.props.onAir ? [zones.studio] : []), ...(v.props.meeting ? [zones.board] : [])];
+      const position = player?.rig.group.position;
+      const restricted = [];
+      for (const { zone, door, locked } of restrictedDoors) {
+        const mayEnter = accessRef.current || !locked(v);
+        if (!mayEnter) restricted.push(zone);
+        const mayExit = Boolean(position && position.x > zone.minX && position.x < zone.maxX
+          && position.z > zone.minZ && position.z < zone.maxZ);
+        const access = door.updateAccess(dt, agentPts, position, mayEnter, mayExit);
+        if (access) cardReadRef.current?.(access);
+      }
+      collision.restricted = restricted;
       lobby.update(dt, visitors);
-      server.update(globalTime, dt, accessRef.current ? visitors : agentPts, roomInView(roomBoxes.server));
+      server.update(globalTime, roomInView(roomBoxes.server));
       garden.update(globalTime, dt, visitors);
       workshop.update(globalTime);
       collabPods.setOccupancy(v.props.pods);
@@ -1552,7 +1631,16 @@ export function IsometricOfficeStage({
           if (free) position.set(free.x, 0, free.z);
         }
       }
-      player?.update(dt, firstPersonRef.current, viewW / viewH);
+      if (player) {
+        const nearbyAgents = agentsRef.current.flatMap(agent => {
+          const avatar = meshMap.get(agent.id)?.av?.group;
+          return avatar?.visible ? [{ id: agent.id, name: agent.name, position: avatar.position }] : [];
+        });
+        const hint = interactions.update(player, feedRef.current, nearbyAgents, globalTime);
+        showInteractionHint(hint || (player.walkingToTap ? 'Menuju tujuan · Joystick untuk batal' :
+          globalTime < tapFeedbackUntil ? 'Ketuk lantai yang bisa dijangkau' : ''));
+        player.update(dt, firstPersonRef.current, viewW / viewH);
+      }
       if (player) feedRef.current?.setVisitor(player.rig.group.position);
       const camera = player?.camera ?? cam.active();
       // F3: beacon status melayang setinggi mata agen yang duduk — di mode mata, beacon dalam 3,5 m (dan milik
@@ -1592,8 +1680,12 @@ export function IsometricOfficeStage({
         const anim = frameOf.get(agentId);
         const refs = meshMap.get(agentId);
         let shown = false;
-        if (anim && refs?.av && anim.bubble && anim.bubbleT > 0 && refs.av.group.visible && agentId !== eyeId
-          && (!player || (camera.position.distanceTo(refs.av.bubbleAnchor(tempVec)) <= 12 && !collision.opaqueBetween(camera.position,tempVec)))
+        const greeting = interactions.greeting?.agent === agentId ? interactions.greeting : null;
+        const line = greeting?.text ?? anim?.bubble;
+        const remaining = greeting ? greeting.until - globalTime : anim?.bubbleT ?? 0;
+        if (anim && refs?.av && line && remaining > 0 && refs.av.group.visible && agentId !== eyeId
+          && (!player || (camera.position.distanceTo(refs.av.bubbleAnchor(tempVec)) <= 12
+            && (greeting || !collision.opaqueBetween(camera.position, tempVec))))
           && (!eyeId || bubbleSeenFromEye(agentId, refs.av.bubbleAnchor(tempVec), camera))) {
           refs.av.bubbleAnchor(tempVec);
           tempVec.project(camera);
@@ -1606,9 +1698,9 @@ export function IsometricOfficeStage({
               b.x = sx; b.y = sy;
               b.el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
             }
-            const op = Math.round(Math.min(1, anim.bubbleT / 0.4) * 50) / 50;
+            const op = Math.round(Math.min(1, remaining / 0.4) * 50) / 50;
             if (op !== b.op) { b.op = op; b.el.style.opacity = String(op); }
-            if (anim.bubble !== b.text) { b.text = anim.bubble; b.txt.textContent = anim.bubble; }
+            if (line !== b.text) { b.text = line; b.txt.textContent = line; }
             shown = true;
           }
         }
@@ -1672,6 +1764,10 @@ export function IsometricOfficeStage({
         feedRef.current?.setVisitor(null);
         player.dispose();
         player = null;
+        touchPlayer.current = null;
+        tapFeedbackUntil = 0;
+        interactions.reset();
+        showInteractionHint('');
         cam.setInputEnabled(true);
       }
       if (profile) {
@@ -1685,7 +1781,8 @@ export function IsometricOfficeStage({
         if (!free) { step(dt); renderFrame(dt); return; }
         dropEye();
         cam.setInputEnabled(false);
-        player = spawnLobbyExplorer(profile, { ...spawn,...free }, v2Shared, renderer.domElement, collision);
+        player = spawnLobbyExplorer(profile, { ...spawn,...free }, v2Shared, renderer.domElement, collision, onFloorTap);
+        touchPlayer.current = player;
         floor1.add(player.rig.group);
       }
       applyAppearances();
@@ -1913,7 +2010,7 @@ export function IsometricOfficeStage({
             garden.update(globalTime, dt, points);
             focusPods.update(dt, points);
             accessHub.update(dt, points);
-            server.update(globalTime, dt, points, false);
+            for (const { door } of restrictedDoors) door.update(dt, points);
             collision.updateLeaves();
           },
         }),
@@ -1959,6 +2056,7 @@ export function IsometricOfficeStage({
             time: +w.time.toFixed(2), live: w.live,
             agents: w.agents.map((f) => ({ id: f.id, x: +f.x.toFixed(3), z: +f.z.toFixed(3), rotY: +f.rotY.toFixed(3), state: f.state })),
             meeting: w.props.meeting,
+            onAir: w.props.onAir,
           } : null;
         },
         /** F2: perkiraan jam server (ms epoch) & selisihnya terhadap jam dinding lokal. */
@@ -2190,6 +2288,7 @@ export function IsometricOfficeStage({
       debugCollision(false);
       if (player) feedRef.current?.setVisitor(null);
       player?.dispose();
+      touchPlayer.current = null;
       previewScene?.dispose();
       v2Shared.dispose();
       v1Shared?.dispose();
@@ -2220,6 +2319,7 @@ export function IsometricOfficeStage({
       {/* Kontainer Kanvas 3D + Bubble Overlay */}
       <div
         ref={containerRef}
+        className={explorer ? 'explorer-canvas-active' : undefined}
         style={{ flex: 1, width: '100%', height: '100%', position: 'relative', outline: 'none' }}
       >
         <div
@@ -2233,6 +2333,19 @@ export function IsometricOfficeStage({
             overflow: 'hidden',
           }}
         />
+        {explorer && onToggleExplorerCamera && (
+          <ExplorerTouchControls firstPerson={firstPerson} tapWalk={tapWalk} onTapWalk={toggleTapWalk}
+            onMove={(x, y) => touchPlayer.current?.moveStick(x, y)}
+            onInteract={() => touchPlayer.current?.pressInteraction()}
+            onCamera={onToggleExplorerCamera} />
+        )}
+        {explorer && interactionHint && (
+          <div role="status" className="mono explorer-interaction-hint" style={{
+            position: 'absolute', left: '50%', bottom: 20, zIndex: 10, transform: 'translateX(-50%)',
+            maxWidth: 'calc(100% - 24px)', width: 'max-content', textAlign: 'center', color: '#fff',
+            background: '#12202de8', border: '1px solid #7593a6', padding: '8px 14px', pointerEvents: 'none',
+          }}>{interactionHint}</div>
+        )}
         {!studioMode && !explorer && camMode === 'eye' && eyeHint && (
           <div
             className="mono"

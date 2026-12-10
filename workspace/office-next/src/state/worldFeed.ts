@@ -7,7 +7,7 @@
  *   melihat agen yang sama pada saat yang sama.
  */
 import {
-  WorldSim, decodeAgent, decodeRigs, parseWorldMsg,
+  WorldSim, decodeAgent, decodeRigs, parseWorldMsg, parseVisitorActivity, type VisitorActivity, type VisitorInteraction,
   type Pt, type AgentFrame, type DecodedAgent, type WorldAgentInfo, type WorldProps, type WorldServerMsg,
 } from '@office/world';
 
@@ -31,6 +31,8 @@ export interface WorldFeed {
   /** Dipanggil sekali per frame render. */
   sample(dt: number): WorldView | null;
   setVisitor(position: Pt | null): void;
+  interactVisitor(action: VisitorInteraction): void;
+  visitorActivity(): VisitorActivity;
   /** Posisi jaringan yang sudah diterima namun belum ditampilkan oleh interpolasi. */
   pendingAgentPositions?(): Pt[];
   takeVisitorCorrection?(): Pt | null | undefined;
@@ -64,7 +66,22 @@ export class LocalWorldFeed implements WorldFeed {
     const f = this.sim.frame();
     return { time: f.time, live: false, agents: f.agents, rigs: f.rigs.map((r) => ({ pull: r.pull, swivel: r.swivelAngle })), props: f.props };
   }
-  setVisitor(position: Pt | null) { this.sim.setVisitors(position ? [position] : []); }
+  private visitor: Pt | null = null;
+  private result: VisitorActivity | null = null;
+  setVisitor(position: Pt | null) {
+    this.visitor = position ? { x: position.x, z: position.z } : null;
+    this.sim.setVisitors(this.visitor ? [this.visitor] : []);
+    if (this.visitor) this.sim.updateVisitorActivityPosition('visitor:local', this.visitor);
+    else { this.result = null; this.sim.releaseVisitorActivity('visitor:local'); }
+  }
+  interactVisitor(action: VisitorInteraction) {
+    if (this.visitor) this.result = this.sim.interactVisitor('visitor:local', this.visitor, action);
+  }
+  visitorActivity() {
+    const activity = this.result;
+    this.result = null;
+    return activity ?? this.sim.visitorActivity('visitor:local');
+  }
   dispose() {}
 }
 
@@ -119,6 +136,10 @@ export class NetWorldFeed implements WorldFeed {
     ws.onmessage = (ev) => {
       let raw: unknown;
       try { raw = JSON.parse(String(ev.data)); } catch { return; }
+      if (raw && typeof raw === 'object' && 't' in raw && raw.t === 'visitor-activity' && 'activity' in raw) {
+        if (this.lastVisitor) this.activity = parseVisitorActivity(raw.activity) ?? this.activity;
+        return;
+      }
       if (raw && typeof raw === 'object' && 't' in raw && raw.t === 'visitor-correction' && 'position' in raw) {
         const p = raw.position;
         if (!this.lastVisitor) return;
@@ -146,6 +167,7 @@ export class NetWorldFeed implements WorldFeed {
       }, 2000);
     };
     ws.onclose = () => {
+      this.activity = { kind: 'idle' };
       clearInterval(this.pingTimer);
       this.ws = null;
       this.ready = false;
@@ -154,6 +176,12 @@ export class NetWorldFeed implements WorldFeed {
       this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, 8000);
     };
+  }
+
+  private activity: VisitorActivity = { kind: 'idle' };
+  visitorActivity() { return this.activity; }
+  interactVisitor(action: VisitorInteraction) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'visitor-interact', action }));
   }
 
   private correction: Pt | null | undefined;
@@ -170,6 +198,7 @@ export class NetWorldFeed implements WorldFeed {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     if (!position) {
       this.correction = undefined;
+      this.activity = { kind: 'idle' };
       if (this.lastVisitor) this.ws.send(JSON.stringify({ t: 'visitor-exit' }));
       this.lastVisitor = null;
       return;

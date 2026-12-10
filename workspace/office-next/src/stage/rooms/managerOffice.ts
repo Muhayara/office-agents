@@ -1,5 +1,6 @@
+import { slidingGlassDoor, withCardReader } from './doors';
 import * as THREE from 'three';
-import { DOOR_HEIGHT, MANAGER, ROOM_MANAGER, WALL_HEIGHT } from '../layout';
+import { MANAGER, ROOM_MANAGER, WALL_HEIGHT } from '../layout';
 import type { WallFader } from '../camera/wallFade';
 import {
   box,
@@ -43,6 +44,7 @@ export interface KpiInfo {
 
 export interface ManagerOffice {
   group: THREE.Group;
+  door: ReturnType<typeof withCardReader>;
   workstations: THREE.Group;
   chairs: THREE.Group;
   seatAnchors: THREE.Group;
@@ -111,31 +113,10 @@ export function buildManagerOffice(load: ModelLoader, fader: WallFader): Manager
     floor.add(edge);
   }
 
-  // ---- Pintu geser kaca: daun terparkir terbuka di sisi dalam, menumpuk panel kaca timur ----
-  {
-    const leaf = new THREE.Group();
-    leaf.name = 'Sliding_Door_Leaf';
-    const { xMax } = ROOM_MANAGER.northDoor;
-    const lw = 1.46;
-    const z = inner.minZ + 0.035;
-    const frame = stdLin([0.009, 0.023, 0.03], 0.35, 0.75);
-    const glass = new THREE.MeshStandardMaterial({
-      color: 0x4a5d66, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const cx = xMax + lw / 2 + 0.02;
-    const hLeaf = DOOR_HEIGHT - 0.03;
-    leaf.add(
-      box(lw, hLeaf, 0.012, glass, [cx, hLeaf / 2 + 0.01, z], 'Leaf_Glass'),
-      box(lw, 0.04, 0.03, frame, [cx, hLeaf, z], 'Leaf_Top_Rail'),
-      box(lw, 0.04, 0.03, frame, [cx, 0.03, z], 'Leaf_Bottom_Rail'),
-      box(0.03, hLeaf, 0.03, frame, [cx - lw / 2 + 0.015, hLeaf / 2 + 0.01, z], 'Leaf_Stile'),
-      box(0.025, 0.55, 0.05, std(0xb8c2c8, 0.25, 0.9), [cx - lw / 2 + 0.07, 1.05, z + 0.03], 'Leaf_Pull'),
-      box(lw + 0.3, 0.05, 0.06, frame, [cx - 0.15, DOOR_HEIGHT + 0.03, z], 'Slide_Track'),
-    );
-    leaf.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = false; } });
-    // Bagian dari dinding utara: ikut memudar bersama kaca.
-    walls.north.add(leaf);
-  }
+  const doorOptions = { name: 'Manager_Glass_Door', span: ROOM_MANAGER.northDoor,
+    wallZ: -ROOM_MANAGER.halfZ + 0.12, sense: 1.45, parent: group };
+  const door = withCardReader(slidingGlassDoor(doorOptions), doorOptions);
+  walls.north.add(door.group);
 
   // ---- Dinding selatan: jendela pemandangan kota + slat akustik walnut (ikut memudar) ----
   {
@@ -266,6 +247,7 @@ export function buildManagerOffice(load: ModelLoader, fader: WallFader): Manager
 
   return {
     group,
+    door,
     workstations,
     chairs,
     seatAnchors,

@@ -825,3 +825,34 @@ Satu WorldDirector dan satu sesi pengunjung dipakai untuk dua perjalanan berurut
 | FPV setelah TPV | 50,02 cm (512 frame) | 60,20 cm (374 tick) | 38,40 detik |
 
 Ambang 50 cm diperiksa pada sampel sebelum pembulatan. Kedua putaran selesai tanpa galat JavaScript pada halaman.
+
+### 10.16 F6 — Pintu dan pembaca kartu ruang khusus
+
+Pintu kaca Boardroom dan Studio bergerak dengan sensor yang sama dengan pintu geser Manajer. Server / IT memakai pintu baja ayun. Pembaca kartu memberi umpan balik merah atau hijau sesuai hak pemain. Penolakan menampilkan pesan “Ruang ini khusus karyawan”. Bunyi pendek yang berbeda untuk izin dan penolakan tersedia setelah tombol **Suara pembaca kartu** diaktifkan. Agen dapat membuka pintu untuk rutinitasnya. Ketika pintu terbuka untuk agen, pembatasan di grid tetap menahan viewer. Pengunjung yang sudah berada di Boardroom atau Studio ketika acara dimulai masih dapat keluar.
+
+Uji Chromium WebGL memakai sesi viewer dan CEO terpisah dengan semua 54 GLB termuat. Pemain ditempatkan di sisi luar tiap pintu lalu bergerak dengan tombol maju. Boardroom diuji saat rapat dan Studio saat ON AIR dengan kru di posisi siaran. Viewer menerima pesan penolakan dan LED merah. CEO melewati ambang dengan LED hijau.
+
+| Ruang | Viewer | CEO |
+|---|---:|---:|
+| Manajer | Berhenti 27 cm di luar | Masuk 57 cm |
+| Server / IT | Berhenti 27 cm di luar | Masuk 57 cm |
+| Boardroom saat rapat | Berhenti 27 cm di luar | Masuk 59 cm |
+| Studio saat ON AIR | Berhenti 44 cm di luar | Masuk 57 cm |
+
+Viewer juga berhasil masuk ke Boardroom saat kosong dan Studio saat tidak bersiaran. Skrip regresi rute lulus untuk seluruh 15 zona publik setelah sensor pintu baru ditambahkan ke simulasi rute.
+
+### 10.17 F6 — Interaksi tombol E
+
+Prompt muncul dalam jangkauan 1,2 m dan mengikuti sasaran terdekat. Tombol **E** memakai atau melepas kursi, bergabung atau keluar dari antrean kopi, masuk atau keluar dari tampilan layar, atau menyapa agen. Kursi bersama tersedia di Lounge, Coffee Bar, Commons, Garden, Workshop, Collab Pods, dan Focus Pods. WorldSim mencatat pemesanan di daftar okupansi yang juga dipakai agen. Koneksi yang terputus atau berhenti mengirim posisi melepas pemesanan dan antreannya.
+
+Pengunjung dan agen berbagi antrean FIFO Pantry. Pengunjung mulai menyeduh ketika berada di depan mesin dan mendapat giliran. Avatar menggerakkan kedua tangan saat menyeduh dan memegang cangkir setelah kopi siap. Kamera mendekat untuk membaca Info Wall, TV KPI, layar Boardroom, kios Lobi, dan totem Access Hub. Saat disapa, agen menoleh dan menjawab dengan sapaan template di sesi pengunjung.
+
+Verifikasi Chromium WebGL dengan server lokal memakai input E dan sesi CEO yang sebenarnya. Avatar dimulai dekat tiap sasaran. Duduk lalu berdiri, menyeduh lalu memegang cangkir, mengamati lima layar lalu kembali, dan menyapa Bima lulus di FPV maupun TPV. Saat sandaran menghalangi kamera belakang, uji tambahan mengonfirmasi bahwa TPV memakai sudut dari lorong dan tetap memperlihatkan avatar yang duduk. Pengujian simulasi mencakup perebutan kursi dan urutan antrean pengunjung setelah agen.
+
+### 10.18 F6 — Kontrol sentuh penjelajah
+
+Pada perangkat sentuh, joystick kiri memakai arah relatif terhadap kamera. Usap separuh kanan untuk menoleh. Tombol **E** menjalankan interaksi yang sedang ditawarkan, dan **V** menukar FPV dengan TPV. **Ketuk lantai** mati saat pertama dibuka dan dapat diaktifkan dari HUD.
+
+Ketukan memilih permukaan lantai yang terlihat, lalu memakai graf navigasi gedung dan grid tabrakan untuk menentukan jalur. Pemain tetap bergerak melalui pemeriksaan tabrakan yang dipakai joystick dan WASD. Pintu sensor serta agen diperiksa selama bergerak. Gerak manual dan interaksi sentuh membatalkan rute, sementara rute yang tertahan lebih dari 2,5 detik simulasi berhenti.
+
+Chromium WebGL pada emulasi HP 390 × 844 px menerima input sentuh untuk kedua kamera. Joystick menggerakkan avatar sampai permukaan di sisi selatan Lobi menahannya, lalu berhenti saat dilepas. Usap kanan mengubah yaw. Ketukan pada lantai tidak menggerakkan avatar sebelum opsi diaktifkan. Setelah diaktifkan, TPV dan FPV berhenti masing-masing sekitar 2 cm dan 1 cm dari titik tujuan di Lobi. Tombol V memilih kamera, dan tombol E membuat avatar duduk lalu berdiri lagi di sofa Lounge dalam kedua mode. Pengujian memakai titik awal terpisah di Lobi dan Lounge. Uji grid juga memeriksa rute memutari penghalang dan penolakan tujuan di ruang terkunci.

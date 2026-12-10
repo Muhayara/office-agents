@@ -10,9 +10,9 @@ export function checkFloorRoutes(debug = window.__officeStageDebug) {
   collision.agents = [];
   collision.restricted = [zones.server, zones.manager];
   try {
-    const sensors = ['lobby', 'garden', 'focus', 'access', 'server'].map(name => {
+    const sensors = ['lobby', 'garden', 'focus', 'access', 'server', 'board', 'studio'].map(name => {
       const room = zones[name];
-      return { x: (room.minX + room.maxX) / 2, z: room.minZ };
+      return { x: (room.minX + room.maxX) / 2, z: name === 'board' || name === 'studio' ? room.maxZ : room.minZ };
     });
     tickDoors(2, sensors);
     const width = 380, height = 184, step = 0.1;

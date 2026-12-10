@@ -1,3 +1,4 @@
+import { slidingGlassDoor, withCardReader } from './doors';
 import * as THREE from 'three';
 import { ROOM_STUDIO, STUDIO, type Spot } from '../layout';
 import type { WallFader } from '../camera/wallFade';
@@ -31,6 +32,7 @@ export interface StudioContent {
   spotsWorld: () => { talent: Spot; director: Spot; editor: { spot: Spot; approach: Spot } };
   /** Lampu "ON AIR" menyala saat ada talent di depan green screen. */
   setOnAir: (on: boolean) => void;
+  door: ReturnType<typeof withCardReader>;
   focusPoint: () => THREE.Vector3;
 }
 
@@ -44,6 +46,11 @@ export function buildStudioContent(load: ModelLoader, fader: WallFader): StudioC
     sideMats: { west: boardroomWallMats() },
   });
   const { group, sub, inner, walls } = shell;
+  // Dinding pemisah adalah dinding utara Commons, persis di luar batas Studio.
+  const doorOptions = { name: 'Studio_Glass_Door', span: ROOM_STUDIO.southDoor,
+    wallZ: ROOM_STUDIO.halfZ + 0.12, sense: 1.45, parent: group, inside: -1 as const };
+  const door = withCardReader(slidingGlassDoor(doorOptions), doorOptions);
+  group.add(door.group);
   const floor = sub('SubLayer_Floor');
   const set = sub('SubLayer_Production_Set');
   const decor = sub('SubLayer_Decor');
@@ -121,6 +128,7 @@ export function buildStudioContent(load: ModelLoader, fader: WallFader): StudioC
   };
   return {
     group,
+    door,
     bindWalls: shell.bindWalls,
     spotsWorld: () => ({
       talent: toWorldSpot(STUDIO.talent, STUDIO.talent.rotY),

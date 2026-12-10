@@ -54,14 +54,24 @@ const ease = (t: number) => t * t * (3 - 2 * t);
  * mati (sisi ruangan), dengan rel atas, rumah operator + lensa sensor, dan pegangan stainless panjang.
  * `wallZ` = pusat tebal dinding utara (lokal).
  */
-export function slidingGlassDoor(o: { name: string; span: DoorSpan; wallZ: number; sense: number; parent: THREE.Object3D }): ProximityDoor {
+interface DoorOptions {
+  name: string;
+  span: DoorSpan;
+  wallZ: number;
+  sense: number;
+  parent: THREE.Object3D;
+  /** +Z untuk dinding utara, −Z untuk dinding selatan. */
+  inside?: 1 | -1;
+}
+
+export function slidingGlassDoor(o: DoorOptions): ProximityDoor {
   const g = new THREE.Group();
   g.name = o.name;
   const w = o.span.xMax - o.span.xMin;
   const cx = (o.span.xMin + o.span.xMax) / 2;
   const leafW = w / 2 + 0.02;
   const leafH = DOOR_HEIGHT - 0.03;
-  const z = o.wallZ + WALL_THICKNESS / 2 + 0.035;          // di depan kaca mati, sisi dalam ruangan
+  const z = o.wallZ + (o.inside ?? 1) * (WALL_THICKNESS / 2 + 0.035);          // di depan kaca mati, sisi dalam ruangan
   const glass = new THREE.MeshStandardMaterial({
     color: 0xcfe8ee, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide,
   });
@@ -109,7 +119,7 @@ export function slidingGlassDoor(o: { name: string; span: DoorSpan; wallZ: numbe
 
 /**
  * Pintu baja berengsel (Server / IT) dengan jendela intip kecil, berayun ke dalam ruangan,
- * plus keypad RFID di muka luar (LED merah = terkunci, hijau = terbuka).
+ * Sensor mengaktifkan ayunan untuk penghuni yang diizinkan.
  */
 export function swingSteelDoor(o: { name: string; span: DoorSpan; wallZ: number; sense: number; parent: THREE.Object3D }): ProximityDoor {
   const g = new THREE.Group();
@@ -148,21 +158,7 @@ export function swingSteelDoor(o: { name: string; span: DoorSpan; wallZ: number;
   );
   pivot.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = false; });
 
-  // Keypad RFID di muka luar (sisi Jalan Utama), di kanan pintu
-  const pad = new THREE.Group();
-  pad.name = `${o.name}_RFID_Keypad`;
-  const ledMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xef4444, emissiveIntensity: 1.6, roughness: 0.3 });
-  pad.add(
-    box(0.09, 0.14, 0.025, std(0x14171a, 0.4, 0.5), [0, 0, 0], 'Keypad_Body'),
-    box(0.06, 0.05, 0.004, std(0x1f2937, 0.2, 0.3, { emissive: 0x1e3a5f, emissiveIntensity: 0.5 }), [0, 0.035, -0.014], 'Keypad_Reader'),
-  );
-  const led = box(0.012, 0.012, 0.006, ledMat, [0.03, -0.045, -0.014], 'Keypad_LED');
-  pad.add(led);
-  pad.position.set(o.span.xMax + 0.2, 1.25, o.wallZ - WALL_THICKNESS / 2 - 0.013);
-  g.add(pad);
-
   const sense = sensor(o.parent, { x: (o.span.xMin + o.span.xMax) / 2, z: o.wallZ }, o.sense);
-  let lastGreen = false;
   const leaves = [pivot];
   for (const leaf of leaves) leaf.userData.collisionLeaf = true;
   collisionDoors.set(g, { min: o.span.xMin, max: o.span.xMax, z: o.wallZ, open: () => sense.open, leaves });
@@ -172,12 +168,53 @@ export function swingSteelDoor(o: { name: string; span: DoorSpan; wallZ: number;
     update: (dt, agents) => {
       const k = sense.step(dt, agents);
       pivot.rotation.y = -THREE.MathUtils.degToRad(100) * ease(k);
-      const green = k > 0.02;
-      if (green !== lastGreen) {
-        lastGreen = green;
-        // Baca material dari mesh: WallFader mengklon material dinding saat registrasi.
+    },
+  };
+}
+
+
+export function withCardReader(door: ProximityDoor, o: DoorOptions) {
+  const outside = -(o.inside ?? 1);
+  const pad = new THREE.Group();
+  pad.name = `${o.name}_RFID_Keypad`;
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xef4444, emissiveIntensity: 1.6, roughness: 0.3 });
+  pad.add(
+    box(0.09, 0.14, 0.025, std(0x14171a, 0.4, 0.5), [0, 0, 0], 'Keypad_Body'),
+    box(0.06, 0.05, 0.004, std(0x1f2937, 0.2, 0.3, { emissive: 0x1e3a5f, emissiveIntensity: 0.5 }), [0, 0.035, outside * 0.014], 'Keypad_Reader'),
+  );
+  const led = box(0.012, 0.012, 0.006, ledMat, [0.03, -0.045, outside * 0.014], 'Keypad_LED');
+  pad.add(led);
+  pad.position.set(o.span.xMax + 0.2, 1.25, o.wallZ + outside * (WALL_THICKNESS / 2 + 0.013));
+  door.group.add(pad);
+
+
+  const center = new THREE.Vector3((o.span.xMin + o.span.xMax) / 2, 0, o.wallZ);
+  const worldCenter = new THREE.Vector3();
+  let initialized = false;
+  let lastAccess: 'granted' | 'denied' | null = null;
+  let green = false;
+  return {
+    ...door,
+    get open() { return door.open; },
+    updateAccess(dt: number, agents: readonly Pt[], player: Pt | undefined, mayEnter: boolean, mayExit: boolean) {
+      if (!initialized) {
+        initialized = true;
+        o.parent.updateWorldMatrix(true, false);
+        worldCenter.copy(center).applyMatrix4(o.parent.matrixWorld);
+      }
+      const near = player && Math.hypot(player.x - worldCenter.x, player.z - worldCenter.z) < o.sense;
+      const allowed = mayEnter || mayExit;
+      door.update(dt, player && allowed ? [...agents, player] : agents);
+      const access = near ? (allowed ? 'granted' : 'denied') : null;
+      const nextGreen = access !== 'denied' && (access === 'granted' || door.open > 0.02);
+      if (nextGreen !== green) {
+        green = nextGreen;
+        // WallFader dapat mengklon material ketika pembaca terpasang pada dinding.
         (led.material as THREE.MeshStandardMaterial).emissive.setHex(green ? 0x22c55e : 0xef4444);
       }
+      const changed = access !== lastAccess;
+      lastAccess = access;
+      return changed ? access : null;
     },
   };
 }

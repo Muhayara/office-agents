@@ -307,6 +307,33 @@ export function App() {
   const [exploring, setExploring] = useState(false);
   const [player, setPlayer] = useState<AvatarConfig | null>(null);
   const [firstPerson, setFirstPerson] = useState(false);
+  const [readerSound, setReaderSound] = useState(false);
+  const readerAudio = useRef<AudioContext | null>(null);
+  useEffect(() => () => { void readerAudio.current?.close().catch(() => {}); readerAudio.current = null; }, []);
+  const toggleReaderSound = () => {
+    if (readerSound) { setReaderSound(false); return; }
+    try {
+      const audio = readerAudio.current ??= new AudioContext();
+      void audio.resume().then(() => setReaderSound(true)).catch(() => setNotice('Suara pembaca kartu tidak tersedia.'));
+    } catch {
+      setNotice('Suara pembaca kartu tidak tersedia.');
+    }
+  };
+  const onCardRead = (access: 'granted' | 'denied') => {
+    if (access === 'denied') setNotice('Ruang ini khusus karyawan');
+    const audio = readerAudio.current;
+    if (!readerSound || audio?.state !== 'running') return;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    const now = audio.currentTime;
+    tone.frequency.value = access === 'granted' ? 880 : 220;
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    tone.connect(gain).connect(audio.destination);
+    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+    tone.start(now);
+    tone.stop(now + 0.16);
+  };
   const explorerOpen = canEditAvatar && exploring;
   useEffect(() => {
     if (!explorerOpen || !role) return;
@@ -384,8 +411,9 @@ export function App() {
       {explorerOpen && <header className="app-header" style={{ flexWrap: 'wrap' }}>
         <strong>Penjelajah · Lantai 1</strong>
         <span>{player ? player.name : 'Memuat profil…'}</span>
-        <small>WASD bergerak · Shift berlari · Seret untuk menoleh</small>
-        <button onClick={() => setFirstPerson((v) => !v)}>Kamera {firstPerson ? 'FPV' : 'TPV'} (V)</button>
+        <small className="explorer-desktop-controls">WASD bergerak · Shift berlari · Seret untuk menoleh · E interaksi</small>
+        <button className="explorer-desktop-controls" onClick={() => setFirstPerson((v) => !v)}>Kamera {firstPerson ? 'FPV' : 'TPV'} (V)</button>
+        <button aria-pressed={readerSound} onClick={toggleReaderSound}>Suara pembaca kartu</button>
         <button onClick={() => setExploring(false)}>Kembali ke kantor</button>
       </header>}
       {!avatarStudioOpen && !explorerOpen && <header className="app-header" style={{ flexWrap: 'wrap' }}>
@@ -554,7 +582,9 @@ export function App() {
           headBob={headBob}
           explorer={explorerOpen ? player : null}
           employeeAccess={role === 'ceo' || role === 'employee'}
+          onCardRead={onCardRead}
           firstPerson={firstPerson}
+          onToggleExplorerCamera={() => setFirstPerson(v => !v)}
           studio={avatarStudioOpen}
           studioPreview={studioPreview}
           agentAppearances={connection === 'demo' ? undefined : agentAppearances}

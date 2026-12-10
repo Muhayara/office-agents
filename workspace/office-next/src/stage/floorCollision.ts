@@ -6,6 +6,7 @@ import type { WalkZone } from './camera/wallFade';
 
 export const CELL = 0.05;
 const X = -7, Z = -5, W = 760, H = 368;
+export const FLOOR_GRID_BOUNDS = { x: X, z: Z, width: W * CELL, depth: H * CELL };
 const col = (x: number) => Math.floor((x - X) / CELL);
 const row = (z: number) => Math.floor((z - Z) / CELL);
 type Door = { span: WalkZone; open: () => number; leaves: THREE.Object3D[] };
@@ -131,6 +132,18 @@ export class FloorCollision {
   }
 
   clear(x: number, z: number, r = radius, from?: Pt) {
+    if (!this.clearTerrain(x, z, r, from)) return false;
+    return !this.activeDoors.some(d => d.open() < 0.6 && touches(x, z, r, d.span, from))
+      && !this.leafBoxes.some(b => touches(x, z, r, b, from))
+      && !this.agents.some(p => {
+        if (from && Math.hypot(p.x - from.x, p.z - from.z) < radius + r
+          && Math.hypot(p.x - x, p.z - z) > Math.hypot(p.x - from.x, p.z - from.z)) return false;
+        return touches(x, z, radius + r, { minX: p.x, maxX: p.x, minZ: p.z, maxZ: p.z }, from);
+      });
+  }
+
+  /** Perencanaan rute memakai dinding, perabot, dan akses ruang. Pintu sensor dan agen diperiksa saat bergerak. */
+  clearTerrain(x: number, z: number, r = radius, from?: Pt) {
     if (this.zones.length && !this.zones.some(b => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ)) return false;
     if (this.unready.some(b => touches(x, z, r, b))) return false;
     if (this.restricted.some(b => touches(x, z, r, b) && !(from && touches(from.x, from.z, r, b)))) return false;
@@ -139,13 +152,7 @@ export class FloorCollision {
       const cell = this.cells[j * W + i];
       if ((cell === 1 || cell === 2) && touches(x, z, r, { minX: X + i * CELL, maxX: X + (i + 1) * CELL, minZ: Z + j * CELL, maxZ: Z + (j + 1) * CELL }, from)) return false;
     }
-    return !this.activeDoors.some(d => d.open() < 0.6 && touches(x, z, r, d.span, from))
-      && !this.leafBoxes.some(b => touches(x, z, r, b, from))
-      && !this.agents.some(p => {
-        if (from && Math.hypot(p.x - from.x, p.z - from.z) < radius + r
-          && Math.hypot(p.x - x, p.z - z) > Math.hypot(p.x - from.x, p.z - from.z)) return false;
-        return touches(x, z, radius + r, { minX: p.x, maxX: p.x, minZ: p.z, maxZ: p.z }, from);
-      });
+    return true;
   }
 
   move(p: Pt, dx: number, dz: number) {

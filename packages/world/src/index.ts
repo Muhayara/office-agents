@@ -11,3 +11,4 @@ export * from './sim';
 export * from './wire';
 export * from './events';
 export * from './visitorCollision';
+export * from './visitorInteractions';

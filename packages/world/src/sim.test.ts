@@ -142,6 +142,34 @@ describe('@office/world WorldSim (F2)', () => {
     expect(Math.hypot(bima().x - waiting.x, bima().z - waiting.z)).toBeGreaterThan(1);
   });
 
+  it('kursi pengunjung memakai okupansi yang sama dan tersedia lagi setelah dilepas', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    const approach = sim.spots.sofa[0]!.approach;
+    const action = { kind: 'sit', seat: 'sofa:0' } as const;
+    expect(sim.interactVisitor('visitor:1', approach, action)).toEqual({ kind: 'sitting', seat: 'sofa:0' });
+    expect(sim.debug.errandState().sofa[0]).toBe('visitor:1');
+    expect(sim.interactVisitor('visitor:2', approach, action)).toEqual({ kind: 'unavailable' });
+    sim.releaseVisitorActivity('visitor:1');
+    expect(sim.interactVisitor('visitor:2', approach, action)).toEqual({ kind: 'sitting', seat: 'sofa:0' });
+  });
+
+  it('kopi pengunjung menunggu antrean agen dan membebaskan slot setelah menyeduh', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    sim.setStatus('bima', 'idle');
+    run(sim, 1);
+    expect(sim.debug.coffee('bima')).toBe(true);
+    const head = sim.spots.coffeeQueue[0]!;
+    expect(sim.interactVisitor('visitor:1', head, { kind: 'coffee' })).toEqual({ kind: 'queue', place: 2 });
+    expect(sim.debug.pantryState().queue).toEqual(['bima', 'visitor:1']);
+    run(sim, 2.5);
+    expect(sim.visitorActivity('visitor:1').kind).toBe('queue');
+    const states = new Set<string>();
+    run(sim, 45, 0.05, () => states.add(sim.visitorActivity('visitor:1').kind));
+    expect(states.has('brewing')).toBe(true);
+    expect(sim.visitorActivity('visitor:1').kind).toBe('coffee');
+    expect(sim.debug.pantryState().queue).not.toContain('visitor:1');
+  });
+
   it('langkah pemain yang terlambat tidak dapat melewati agen di server', () => {
     const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
     const agent = sim.frame().agents.find(a => a.id === 'bima')!;

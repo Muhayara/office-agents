@@ -23,6 +23,7 @@ import {
   PANTRY, ROOM_MAIN, STUDIO, WALK_SPEED, WORKSHOP, type Pt, type Spot,
 } from './layout';
 import { pathLength, segLen, type BuildingNav, type NavPt } from './navigation';
+import { INTERACTION_RANGE, visitorSeats, type VisitorActivity, type VisitorInteraction, type VisitorSeat } from './visitorInteractions';
 import { AVATAR_SEPARATION, visitorStepFraction } from './visitorCollision';
 import { createRng, type Rng } from './rng';
 import { boardroom, createFloor1Nav, deskSeat, floor1Spots, type ChairRig, type DeskSeat, type Floor1Spots } from './spots';
@@ -308,6 +309,7 @@ export class WorldSim {
     this.nextFocusT = r.rand(25, 40);
     this.nextAccessT = r.rand(55, 80);
     const S = this.spots;
+    this.visitorSeatList = visitorSeats(S);
     this.stoolOccupant = S.stools.map(() => null);
     this.sofaOccupant = S.sofa.map(() => null);
     this.commonsOccupant = S.commons.map(() => null);
@@ -438,6 +440,91 @@ export class WorldSim {
     return true;
   }
 
+  private visitorActivities = new Map<string, {
+    position: Pt;
+    activity: VisitorActivity;
+    brewUntil?: number;
+  }>();
+
+  private visitorSeatList: VisitorSeat[];
+
+  private visitorOccupants(kind: VisitorSeat['kind']) {
+    switch (kind) {
+      case 'sofa': return this.sofaOccupant;
+      case 'commons': return this.commonsOccupant;
+      case 'garden': return this.gardenOccupant;
+      case 'workshop': return this.workshopOccupant;
+      case 'pod': return this.podOccupant;
+      case 'focus': return this.focusOccupant;
+      case 'stool': return this.stoolOccupant;
+    }
+  }
+
+  visitorActivity(id: string): VisitorActivity {
+    const activity = this.visitorActivities.get(id)?.activity ?? { kind: 'idle' };
+    return activity.kind === 'queue' ? { kind: 'queue', place: this.coffeeQueue.indexOf(id) + 1 } : activity;
+  }
+
+  releaseVisitorActivity(id: string) {
+    const activity = this.visitorActivities.get(id)?.activity;
+    if (activity?.kind === 'sitting') {
+      const seat = this.visitorSeatList.find(s => s.id === activity.seat)!;
+      this.visitorOccupants(seat.kind)[seat.index] = null;
+    }
+    this.leaveCoffeeQueue(id);
+    this.visitorActivities.delete(id);
+  }
+
+  updateVisitorActivityPosition(id: string, position: Pt) {
+    const current = this.visitorActivities.get(id);
+    if (!current) return;
+    if ((current.activity.kind === 'queue' || current.activity.kind === 'brewing')
+      && !this.spots.coffeeQueue.some(spot => segLen(position, spot) <= 1.8)) {
+      this.releaseVisitorActivity(id);
+      return;
+    }
+    current.position = position;
+  }
+
+  interactVisitor(id: string, position: Pt, action: VisitorInteraction): VisitorActivity {
+    if (action.kind === 'cancel') {
+      this.releaseVisitorActivity(id);
+      return { kind: 'idle' };
+    }
+    const current = this.visitorActivity(id);
+    if (current.kind !== 'idle' && current.kind !== 'coffee') return current;
+    if (action.kind === 'sit') {
+      const seat = this.visitorSeatList.find(s => s.id === action.seat);
+      if (!seat || segLen(position, seat.approach) > INTERACTION_RANGE) return { kind: 'unavailable' };
+      const occupants = this.visitorOccupants(seat.kind);
+      if (occupants[seat.index] !== null) return { kind: 'unavailable' };
+      occupants[seat.index] = id;
+      const activity = { kind: 'sitting', seat: seat.id } as const;
+      this.visitorActivities.set(id, { position, activity });
+      return activity;
+    }
+    if (this.coffeeQueue.length >= this.spots.coffeeQueue.length
+      || !this.spots.coffeeQueue.some(spot => segLen(position, spot) <= INTERACTION_RANGE)) return { kind: 'unavailable' };
+    this.coffeeQueue.push(id);
+    const activity = { kind: 'queue', place: this.coffeeQueue.length } as const;
+    this.visitorActivities.set(id, { position, activity });
+    return activity;
+  }
+
+  private updateVisitorCoffee() {
+    const head = this.coffeeQueue[0];
+    if (!head) return;
+    const visitor = this.visitorActivities.get(head);
+    if (!visitor) return;
+    if (visitor.activity.kind === 'queue' && segLen(visitor.position, this.queueSpot(0)) <= 0.8) {
+      visitor.activity = { kind: 'brewing' };
+      visitor.brewUntil = this.time + 2.4;
+    } else if (visitor.activity.kind === 'brewing' && this.time >= visitor.brewUntil!) {
+      this.leaveCoffeeQueue(head);
+      visitor.activity = { kind: 'coffee' };
+    }
+  }
+
   private visitorFraction(from: Pt, to: Pt) {
     let fraction = 1;
     // Snapshot agen dibulatkan ke sentimeter pada kedua sumbu.
@@ -475,6 +562,7 @@ export class WorldSim {
   /** Satu langkah simulasi (dt dtk; server memakai 0,05 tetap, demo memakai dt frame ≤ 0,1). */
   step(dt: number) {
     this.time += dt;
+    this.updateVisitorCoffee();
     const isLive = this.live;
     if (isLive) this.processStatuses();
     this.updateMeeting();

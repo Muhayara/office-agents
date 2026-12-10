@@ -5,7 +5,8 @@
  *   hello  : `{ t:'hello', v, now, live, agents, a, r, p, b }` — keadaan penuh saat tersambung
  *   frame  : `{ t:'f', now, a?, r?, p?, b? }` — hanya yang berubah (10 Hz)
  *   pong   : `{ t:'pong', c, s }` — sinkronisasi jam (NTP sederhana)
- * Klien → server: `{ t:'ping', c }` saja.
+ * Klien → server: ping jam. Sesi penjelajah terautentikasi juga mengirim posisi,
+ * pelepasan posisi, dan permintaan interaksi. Status interaksi dikirim ke koneksi peminta.
  *
  * Baris agen `a`: [idx, x·100, y·100, z·100, rotY·1000, state, t·10, k·100, flags, pose, status]
  * flags: 1 cangkir, 2 dokumen, 4 terlihat, 8 menunggu pintu, 16 membawa dokumen, 32 lompat (tanpa interpolasi).

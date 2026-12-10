@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROOM_SERVER, SERVER, WALL_HEIGHT, type Pt, type Spot } from '../layout';
+import { ROOM_SERVER, SERVER, WALL_HEIGHT, type Spot } from '../layout';
 import type { WallFader } from '../camera/wallFade';
 import {
   box,
@@ -12,7 +12,7 @@ import {
   std,
   stdLin,
 } from './assets';
-import { swingSteelDoor } from './doors';
+import { swingSteelDoor, withCardReader } from './doors';
 import { buildSouthRoomShell } from './southWing';
 import { glassWallMats, type SolidWallMaterials } from './walls';
 
@@ -31,7 +31,8 @@ export interface ServerRoom {
   inspectWorld: () => Spot;
   consoleSeatWorld: () => { spot: Spot; approach: Spot };
   /** `screenVisible` = ruangan terlihat kamera (false: layar NOC tidak digambar ulang). */
-  update: (time: number, dt: number, agents: readonly Pt[], screenVisible?: boolean) => void;
+  door: ReturnType<typeof withCardReader>;
+  update: (time: number, screenVisible?: boolean) => void;
   focusPoint: () => THREE.Vector3;
 }
 
@@ -191,7 +192,8 @@ export function buildServerRoom(load: ModelLoader, fader: WallFader): ServerRoom
   }
 
   // ---- Pintu baja berayun otomatis + keypad RFID (bagian dinding utara: ikut memudar) ----
-  const door = swingSteelDoor({ name: 'Server_Steel_Door', span: ROOM_SERVER.northDoor, wallZ: -ROOM_SERVER.halfZ + 0.12, sense: SERVER.doorSense, parent: group });
+  const doorOptions = { name: 'Server_Steel_Door', span: ROOM_SERVER.northDoor, wallZ: -ROOM_SERVER.halfZ + 0.12, sense: SERVER.doorSense, parent: group };
+  const door = withCardReader(swingSteelDoor(doorOptions), doorOptions);
   walls.north.add(door.group);
 
   const toWorld = (p: { x: number; z: number }, rotY: number): Spot => {
@@ -202,14 +204,14 @@ export function buildServerRoom(load: ModelLoader, fader: WallFader): ServerRoom
 
   return {
     group,
+    door,
     bindWalls: shell.bindWalls,
     inspectWorld: () => toWorld(SERVER.inspect, SERVER.inspect.rotY),
     consoleSeatWorld: () => ({
       spot: toWorld(SERVER.consoleSeat.spot, SERVER.consoleSeat.spot.rotY),
       approach: toWorld(SERVER.consoleSeat.approach, SERVER.consoleSeat.spot.rotY),
     }),
-    update: (time, dt, agents, screenVisible = true) => {
-      door.update(dt, agents);
+    update: (time, screenVisible = true) => {
       // Optimasi 3D: kanvas NOC tidak digambar ulang (dan tidak diunggah ke GPU) saat ruangan di luar kamera.
       if (screenVisible && time - nocT > 0.5) { nocT = time; noc.draw(time); }
     },

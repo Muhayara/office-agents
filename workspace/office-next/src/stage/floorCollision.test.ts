@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { FloorCollision } from './floorCollision';
-import { slidingGlassDoor, swingSteelDoor } from './rooms/doors';
+import { slidingGlassDoor, swingSteelDoor, withCardReader } from './rooms/doors';
 
 function box(x: number, y: number, z: number, w: number, h: number, d: number) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial());
@@ -29,6 +29,22 @@ describe('Tabrakan penjelajah', () => {
     expect(grid.clear(-7, 0)).toBe(false);
     grid.agents = [{ x: 0.4, z: 0 }];
     expect(grid.clear(0, 0)).toBe(false);
+  });
+
+  it('menolak tamu satu kali per pendekatan dan membuka untuk agen atau pengunjung yang berhak', () => {
+    const room = new THREE.Group();
+    const options = { name: 'Akses', span: { xMin: -0.7, xMax: 0.7 }, wallZ: 0, sense: 1.45, parent: room };
+    const door = withCardReader(slidingGlassDoor(options), options);
+    room.add(door.group);
+    const player = { x: 0, z: -1 };
+    expect(door.updateAccess(1, [], player, false, false)).toBe('denied');
+    expect(door.open).toBe(0);
+    expect(door.updateAccess(1, [player], player, false, false)).toBeNull();
+    expect(door.open).toBe(1);
+    expect(door.updateAccess(1, [], player, true, false)).toBe('granted');
+    expect(door.updateAccess(3, [], undefined, false, false)).toBeNull();
+    expect(door.open).toBe(0);
+    expect(door.updateAccess(1, [], { x: 0, z: 1 }, false, true)).toBe('granted');
   });
 
   for (const build of [slidingGlassDoor, swingSteelDoor]) {

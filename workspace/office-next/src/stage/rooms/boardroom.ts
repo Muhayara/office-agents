@@ -1,3 +1,4 @@
+import { slidingGlassDoor, withCardReader } from './doors';
 import * as THREE from 'three';
 import {
   BOARDROOM,
@@ -71,6 +72,7 @@ export interface Boardroom {
   tvSwivel: (i: number) => number;
   focusPoint: () => THREE.Vector3;
   setScreen: (info: MeetingScreenInfo | null) => void;
+  door: ReturnType<typeof withCardReader>;
   update: (dt: number) => void;
 }
 
@@ -131,6 +133,10 @@ export function buildBoardroom(
     base: { height: 0.28, north: 0.025, south: 0.025 },
   });
   architecture.add(southWall);
+  const doorOptions = { name: 'Boardroom_Glass_Door', span: BOARDROOM.southDoor,
+    wallZ: BOARDROOM.southWallZ, sense: 1.45, parent: group, inside: -1 as const };
+  const door = withCardReader(slidingGlassDoor(doorOptions), doorOptions);
+  southWall.add(door.group);
 
   // Dinding penuh untuk Auto-Fade: North_Wall & West_Wall_Acoustic (nama grup sama di GLB).
   let wallNorth: THREE.Object3D | undefined;
@@ -336,6 +342,7 @@ export function buildBoardroom(
     tvSwivel,
     focusPoint: () => local(BOARDROOM.tableCenter.x - 0.6, BOARDROOM.tableCenter.z + 0.6).setY(1.05),
     setScreen,
+    door,
     update,
   };
 }
