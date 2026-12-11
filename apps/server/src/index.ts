@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseOfficeConfig } from '@office/shared';
 import { OfficeDb } from './db';
 import { OfficeCore } from './core/office-core';
+import { resolveGitConfigFromEnv } from './git/git-service';
 import { ApiDriver } from './drivers/api-driver';
 import { GeminiDriver } from './drivers/gemini-driver';
 import {
@@ -45,7 +46,9 @@ loadEnvFile(path.join(ROOT_DIR, '.env'));
 
 const configPath = path.join(ROOT_DIR, 'office.config.json');
 const rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-const config = parseOfficeConfig(rawConfig);
+const baseConfig = parseOfficeConfig(rawConfig);
+const { gitConfig, autoCommit } = resolveGitConfigFromEnv(baseConfig.git, process.env);
+const config = { ...baseConfig, git: gitConfig };
 
 const port = Number(process.env.OFFICE_PORT ?? 7420);
 const mcpPort = Number(process.env.OFFICE_MCP_PORT ?? 7421);
@@ -66,7 +69,7 @@ const dbPath = path.join(ROOT_DIR, 'data', 'office.db');
 const workspaceDir = path.join(ROOT_DIR, 'workspace');
 
 const db = new OfficeDb(dbPath);
-const core = new OfficeCore({ config, db, workspaceDir });
+const core = new OfficeCore({ config, db, workspaceDir, autoCommit });
 const users = new OfficeUsers(db);
 
 let google: GoogleOidc | null = null;
@@ -106,7 +109,7 @@ if (process.env.OFFICE_SERVE_UI === '1' && !staticUi) {
 const world = new WorldDirector(core);
 world.start();
 
-const { server, broadcast } = createOfficeHttpServer({
+const { server, wss, broadcast } = createOfficeHttpServer({
   core, scheduler, auth, workspaceDir, users, google,
   upgrades: { '/ws/world': world.handleUpgrade },
   staticUi,
@@ -131,12 +134,58 @@ server.listen(port, bindHost, () => {
         ? `[Office Server] Driver AI: Gemini API (${geminiKeys.length} key, rantai: ${geminiModels.join(' -> ')})`
         : `[Office Server] Driver AI: Gateway OpenAI-compatible (${config.gateway.baseUrl})`,
   );
+  if (!autoCommit) {
+    console.log('[Office Server] Git auto-commit & auto-push dinonaktifkan (OFFICE_GIT_AUTOCOMMIT=0)');
+  } else if (!config.git.autoPush) {
+    console.log('[Office Server] Git auto-push dinonaktifkan (commit lokal saja)');
+  }
   if (auth.viewerToken) {
     console.log('[Office Server] Token pengunjung (view-only) aktif dari OFFICE_VIEWER_TOKEN');
   }
 });
 
-startMcpHttpServer({ core, auth, port: mcpPort, host: bindHost });
+const mcpServer = startMcpHttpServer({ core, auth, port: mcpPort, host: bindHost });
 console.log(`[Office MCP] Streamable HTTP listening on http://${bindHost}:${mcpPort}/mcp (wajib Bearer token)`);
 
 scheduler.start(1500);
+
+function closeHttpServer(srv: { close: (cb?: () => void) => void; closeIdleConnections?: () => void }): Promise<void> {
+  return new Promise((resolve) => {
+    srv.close(() => resolve());
+    srv.closeIdleConnections?.();
+  });
+}
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Office Server] Menerima ${signal}, menutup layanan dengan rapi...`);
+
+  const forceExit = setTimeout(() => {
+    console.error('[Office Server] Batas waktu penutupan terlampaui, memaksa keluar.');
+    process.exit(1);
+  }, 5_000);
+  forceExit.unref?.();
+
+  try {
+    scheduler.stop();
+    world.stop();
+    for (const client of wss.clients) client.terminate();
+    wss.close();
+    await Promise.all([closeHttpServer(server), closeHttpServer(mcpServer)]);
+    db.close();
+    clearTimeout(forceExit);
+    process.exit(0);
+  } catch (err) {
+    console.error('[Office Server] Gagal menutup layanan secara bersih:', err);
+    process.exit(1);
+  }
+}
+
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});

@@ -48,6 +48,11 @@ const SECRET_RULES: ReadonlyArray<{ id: string; label: string; regex: RegExp }> 
     regex: /\bAIza[0-9A-Za-z_-]{30,}/,
   },
   {
+    id: 'secret-google-aq-api-key',
+    label: 'Google API Key (AQ.Ab8...)',
+    regex: /\bAQ\.Ab8[0-9A-Za-z_-]{30,}/,
+  },
+  {
     id: 'secret-google-oauth',
     label: 'Google OAuth Client Secret (GOCSPX-...)',
     regex: /\bGOCSPX-[0-9A-Za-z_-]{15,}/,

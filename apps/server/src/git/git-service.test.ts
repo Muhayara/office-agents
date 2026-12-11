@@ -3,8 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import type { AgentConfig, Task } from '@office/shared';
-import { GitService, buildConventionalCommitMessage } from './git-service';
+import { createDefaultGitConfig, type AgentConfig, type Task } from '@office/shared';
+import {
+  GitService,
+  buildConventionalCommitMessage,
+  resolveGitConfigFromEnv,
+} from './git-service';
 
 const VALID_GITIGNORE = [
   'node_modules/',
@@ -223,5 +227,34 @@ describe('GitService (Bagian C2 — Auto-Commit & Auto-Push)', () => {
     expect(res.pushed).toBe(false);
     expect(res.blocked).toBe(false);
     expect(res.commitSha).toBeTruthy();
+  });
+
+  it('supports OFFICE_GIT_AUTOPUSH and OFFICE_GIT_AUTOCOMMIT env overrides for production servers', async () => {
+    const base = { ...createDefaultGitConfig(), autoPush: true };
+
+    const noPush = resolveGitConfigFromEnv(base, { OFFICE_GIT_AUTOPUSH: '0' });
+    expect(noPush.autoCommit).toBe(true);
+    expect(noPush.gitConfig.autoPush).toBe(false);
+
+    const noCommit = resolveGitConfigFromEnv(base, { OFFICE_GIT_AUTOCOMMIT: '0' });
+    expect(noCommit.autoCommit).toBe(false);
+    expect(noCommit.gitConfig.autoPush).toBe(false);
+
+    const { repoRoot, workspaceDir } = setupTempGitRepoWithBareRemote();
+    fs.writeFileSync(
+      path.join(workspaceDir, 'office-next', 'src', 'grid.ts'),
+      'export const PROD = true;\n',
+      'utf8',
+    );
+    const service = new GitService({
+      repoRoot,
+      workspaceDir,
+      gitConfig: noCommit.gitConfig,
+      autoCommit: noCommit.autoCommit,
+    });
+    const res = await service.commitAndPush({ task: makeTask(), assignee: gitaConfig });
+    expect(res.committed).toBe(false);
+    expect(res.pushed).toBe(false);
+    expect(res.skipped).toBe('disabled');
   });
 });

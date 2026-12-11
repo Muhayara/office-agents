@@ -1,4 +1,4 @@
-import type { AgentConfig, Message, Task } from '@office/shared';
+import type { AgentConfig, GatewayHealth, Message, Task } from '@office/shared';
 
 export interface DriverStepRecord {
   seq: number;
@@ -25,4 +25,5 @@ export interface AgentTurnResult {
 
 export interface AgentDriver {
   runTurn(input: AgentTurnInput): Promise<AgentTurnResult>;
+  checkHealth?(): Promise<GatewayHealth>;
 }

@@ -75,6 +75,21 @@ export class OfficeScheduler {
   }
 
   public async checkGatewayHealth(): Promise<void> {
+    if (this.driver.checkHealth) {
+      try {
+        const health = await this.driver.checkHealth();
+        this.core.setGatewayHealth(health);
+      } catch (err) {
+        this.core.setGatewayHealth({
+          status: 'offline',
+          baseUrl: this.core.config.gateway.baseUrl,
+          checkedAt: new Date().toISOString(),
+          detail: err instanceof Error ? err.message : 'Driver AI tidak merespons',
+        });
+      }
+      return;
+    }
+
     const baseUrl = this.core.config.gateway.baseUrl.replace(/\/$/, '');
     const apiKey = process.env[this.core.config.gateway.apiKeyEnv] ?? '';
     const t0 = Date.now();

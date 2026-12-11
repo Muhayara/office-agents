@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { parseOfficeConfig } from '@office/shared';
 import { OfficeDb } from '../db';
 import { OfficeCore } from '../core/office-core';
+import { OfficeScheduler } from '../core/scheduler';
+import { MockDriver } from './mock-driver';
 import {
   DEFAULT_GEMINI_MODELS,
   GeminiKeyPool,
@@ -248,6 +250,175 @@ describe('GeminiDriver', () => {
     expect(caught).toMatch(/AQ\.SUP\.\.\.9999/);
     expect(caught).not.toContain(secretKey);
 
+    db.close();
+  });
+
+  it('reports Gemini pool health via scheduler without pinging 9router', async () => {
+    const { core, db } = createTestCore();
+    let fetchCalled = false;
+    const guardFetch: typeof fetch = async () => {
+      fetchCalled = true;
+      throw new Error('Tidak boleh memanggil HTTP saat cek kesehatan Gemini/Mock');
+    };
+
+    let now = 5_000;
+    const pool = new GeminiKeyPool({
+      keys: ['AQ.key1_secret_1111', 'AQ.key2_secret_2222'],
+      models: ['gemini-3.8-flash', 'gemini-3.6-flash'],
+      rateLimitCooldownMs: 60_000,
+      highDemandCooldownMs: 45_000,
+      now: () => now,
+    });
+    const driver = new GeminiDriver(core, pool, { fetchImpl: guardFetch });
+    const scheduler = new OfficeScheduler(core, driver, { autoWake: false });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = guardFetch;
+    try {
+      // Sehat: 2/2 key, 2/2 model
+      await scheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('online');
+      expect(core.getGatewayHealth().baseUrl).toContain('generativelanguage.googleapis.com');
+      expect(core.getGatewayHealth().detail).toContain('2/2 key siap');
+      expect(fetchCalled).toBe(false);
+
+      // Semua key cooldown -> degraded
+      pool.markKeyRateLimited(0);
+      pool.markKeyRateLimited(1);
+      await scheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('degraded');
+      expect(core.getGatewayHealth().detail).toContain('cooldown');
+
+      // Setelah cooldown lewat & semua model 503 -> degraded
+      now += 61_000;
+      pool.markModelHighDemand('gemini-3.8-flash');
+      pool.markModelHighDemand('gemini-3.6-flash');
+      await scheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('degraded');
+      expect(core.getGatewayHealth().detail).toContain('model sedang cooldown');
+
+      // Tanpa key -> offline
+      const emptyScheduler = new OfficeScheduler(
+        core,
+        new GeminiDriver(core, new GeminiKeyPool({ keys: [] }), { fetchImpl: guardFetch }),
+        { autoWake: false },
+      );
+      await emptyScheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('offline');
+
+      // MockDriver -> online tanpa fetch
+      const mockScheduler = new OfficeScheduler(core, new MockDriver(core), { autoWake: false });
+      await mockScheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('online');
+      expect(core.getGatewayHealth().baseUrl).toBe('mock://local');
+      expect(fetchCalled).toBe(false);
+    } finally {
+      globalThis.fetch = origFetch;
+      db.close();
+    }
+  });
+
+  it('times out a stalled model request and falls back to the next model tier', async () => {
+    const { core, db } = createTestCore();
+    const raka = core.getAgentConfig('raka')!;
+    const calls: string[] = [];
+
+    const mockFetch: typeof fetch = (input, init) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('gemini-3.8-flash')) {
+        // Simulasikan model macet sampai attemptSignal timeout
+        return new Promise<Response>((_resolve, reject) => {
+          const onAbort = () => reject(init?.signal?.reason ?? new Error('Aborted'));
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+      return Promise.resolve(
+        jsonResponse(200, {
+          candidates: [{ content: { role: 'model', parts: [{ text: 'Fallback berhasil.' }] } }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+        }),
+      );
+    };
+
+    const pool = new GeminiKeyPool({
+      keys: ['AQ.key1_secret_1111'],
+      models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'],
+    });
+    const driver = new GeminiDriver(core, pool, {
+      fetchImpl: mockFetch,
+      requestTimeoutMs: 40,
+    });
+
+    const res = await driver.runTurn({
+      agent: raka,
+      unreadMessages: [],
+      activeTasks: [],
+      recentContext: [],
+      maxSteps: 1,
+      signal: new AbortController().signal,
+    });
+
+    expect(res.modelUsed).toBe('gemini-3.7-flash');
+    expect(res.finalText).toBe('Fallback berhasil.');
+    expect(calls[0]).toContain('gemini-3.8-flash');
+    expect(calls[1]).toContain('gemini-3.7-flash');
+    db.close();
+  });
+
+  it('omits functionResponse.id when Gemini functionCall did not include an id', async () => {
+    const { core, db } = createTestCore();
+    const raka = core.getAgentConfig('raka')!;
+    const bodies: Array<Record<string, unknown>> = [];
+    let step = 0;
+
+    const mockFetch: typeof fetch = async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      step += 1;
+      if (step === 1) {
+        return jsonResponse(200, {
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'list_team', args: {} } }],
+              },
+            },
+          ],
+        });
+      }
+      return jsonResponse(200, {
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Selesai cek tim.' }] } }],
+      });
+    };
+
+    const pool = new GeminiKeyPool({
+      keys: ['AQ.key1_secret_1111'],
+      models: ['gemini-3.6-flash'],
+    });
+    const driver = new GeminiDriver(core, pool, { fetchImpl: mockFetch });
+
+    const res = await driver.runTurn({
+      agent: raka,
+      unreadMessages: [],
+      activeTasks: [],
+      recentContext: [],
+      maxSteps: 3,
+      signal: new AbortController().signal,
+    });
+
+    expect(res.finalText).toBe('Selesai cek tim.');
+    const secondContents = bodies[1]?.contents as Array<{
+      role: string;
+      parts: Array<{ functionResponse?: { id?: string; name: string } }>;
+    }>;
+    const fnResp = secondContents[2]?.parts[0]?.functionResponse;
+    expect(fnResp?.name).toBe('list_team');
+    expect('id' in (fnResp ?? {})).toBe(false);
     db.close();
   });
 });

@@ -1,3 +1,4 @@
+import type { GatewayHealth } from '@office/shared';
 import type { OfficeCore } from '../core/office-core';
 import type { AgentDriver, AgentTurnInput, AgentTurnResult, DriverStepRecord } from './types';
 
@@ -15,6 +16,16 @@ export class MockDriver implements AgentDriver {
 
   constructor(core: OfficeCore) {
     this.core = core;
+  }
+
+  public async checkHealth(): Promise<GatewayHealth> {
+    return {
+      status: 'online',
+      baseUrl: 'mock://local',
+      checkedAt: new Date().toISOString(),
+      latencyMs: 0,
+      detail: 'MockDriver aktif (tanpa panggilan LLM)',
+    };
   }
 
   public async runTurn(input: AgentTurnInput): Promise<AgentTurnResult> {

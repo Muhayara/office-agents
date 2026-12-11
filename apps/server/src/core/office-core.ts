@@ -156,6 +156,7 @@ export class OfficeCore {
     db: OfficeDb;
     workspaceDir: string;
     repoRoot?: string;
+    autoCommit?: boolean;
   }) {
     this.config = options.config;
     this.db = options.db;
@@ -174,6 +175,7 @@ export class OfficeCore {
       repoRoot: this.repoRoot,
       workspaceDir: this.workspaceDir,
       gitConfig: this.config.git,
+      autoCommit: options.autoCommit,
       onStatusChange: (gitStatus, findings) => {
         const now = new Date().toISOString();
         this.emit({ type: 'git.updated', git: gitStatus, at: now });

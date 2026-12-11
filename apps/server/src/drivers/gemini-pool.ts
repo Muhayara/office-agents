@@ -236,4 +236,27 @@ export class GeminiKeyPool {
     this.modelCooldownUntil.delete(model);
     this.pairUnavailableUntil.delete(`${index}:${model}`);
   }
+
+  public getHealthSummary(): {
+    totalKeys: number;
+    activeKeys: number;
+    totalModels: number;
+    healthyModels: number;
+  } {
+    const now = this.nowFn();
+    let activeKeys = 0;
+    for (let i = 0; i < this.keys.length; i += 1) {
+      if ((this.keyCooldownUntil.get(i) ?? 0) <= now) activeKeys += 1;
+    }
+    let healthyModels = 0;
+    for (const m of this.models) {
+      if ((this.modelCooldownUntil.get(m) ?? 0) <= now) healthyModels += 1;
+    }
+    return {
+      totalKeys: this.keys.length,
+      activeKeys,
+      totalModels: this.models.length,
+      healthyModels,
+    };
+  }
 }

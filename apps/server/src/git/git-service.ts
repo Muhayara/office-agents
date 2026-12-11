@@ -30,8 +30,35 @@ export interface CommitTaskResult {
   findings: SecurityFinding[];
   error?: string;
   /** Alasan auto-commit dilewati tanpa temuan keamanan. */
-  skipped?: 'not_git_repo' | 'no_files' | 'no_changes';
+  skipped?: 'not_git_repo' | 'no_files' | 'no_changes' | 'disabled';
   status: GitStatusSnapshot;
+}
+
+function parseEnvBool(raw: string | undefined): boolean | undefined {
+  const val = (raw ?? '').trim().toLowerCase();
+  if (!val) return undefined;
+  if (val === '0' || val === 'false' || val === 'off' || val === 'no') return false;
+  if (val === '1' || val === 'true' || val === 'on' || val === 'yes') return true;
+  return undefined;
+}
+
+/**
+ * Menerapkan override environment untuk server produksi (mis. VM Azure):
+ * - `OFFICE_GIT_AUTOPUSH=0` mematikan `git push` otomatis tanpa mengubah `office.config.json`.
+ * - `OFFICE_GIT_AUTOCOMMIT=0` menonaktifkan auto-commit & auto-push agar direktori deploy tetap bersih.
+ */
+export function resolveGitConfigFromEnv(
+  base: GitConfig,
+  env: Record<string, string | undefined> = process.env,
+): { gitConfig: GitConfig; autoCommit: boolean } {
+  const autoCommitEnv = parseEnvBool(env.OFFICE_GIT_AUTOCOMMIT);
+  const autoPushEnv = parseEnvBool(env.OFFICE_GIT_AUTOPUSH);
+  const autoCommit = autoCommitEnv ?? true;
+  const autoPush = autoCommit ? (autoPushEnv ?? base.autoPush) : false;
+  return {
+    gitConfig: { ...base, autoPush },
+    autoCommit,
+  };
 }
 
 export function buildConventionalCommitMessage(params: {
@@ -66,6 +93,7 @@ export class GitService {
   private readonly repoRoot: string;
   private readonly workspaceDir: string;
   private readonly gitConfig: GitConfig;
+  private readonly autoCommit: boolean;
   private statusSnapshot: GitStatusSnapshot;
   private readonly onStatusChange?: (
     status: GitStatusSnapshot,
@@ -76,11 +104,13 @@ export class GitService {
     repoRoot: string;
     workspaceDir: string;
     gitConfig?: GitConfig;
+    autoCommit?: boolean;
     onStatusChange?: (status: GitStatusSnapshot, findings?: SecurityFinding[]) => void;
   }) {
     this.repoRoot = path.resolve(options.repoRoot);
     this.workspaceDir = path.resolve(options.workspaceDir);
     this.gitConfig = options.gitConfig ?? createDefaultGitConfig();
+    this.autoCommit = options.autoCommit ?? true;
     this.onStatusChange = options.onStatusChange;
     this.statusSnapshot = {
       branch: this.gitConfig.branch,
@@ -196,6 +226,17 @@ export class GitService {
 
   public async commitAndPush(options: CommitTaskOptions): Promise<CommitTaskResult> {
     const { task, assignee, isRevision = false } = options;
+
+    if (!this.autoCommit) {
+      return {
+        committed: false,
+        pushed: false,
+        blocked: false,
+        findings: [],
+        skipped: 'disabled',
+        status: this.getStatus(),
+      };
+    }
 
     if (!this.isGitRepo()) {
       return {

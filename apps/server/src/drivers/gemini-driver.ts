@@ -1,5 +1,6 @@
 import {
   type AgentConfig,
+  type GatewayHealth,
   type JsonSchema,
   type ToolDefinition,
   type ToolName,
@@ -16,6 +17,7 @@ import type { AgentDriver, AgentTurnInput, AgentTurnResult, DriverStepRecord } f
 import { GeminiKeyPool, maskApiKey } from './gemini-pool';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const DEFAULT_REQUEST_TIMEOUT_MS = 35_000;
 
 interface GeminiPart {
   text?: string;
@@ -67,7 +69,7 @@ interface ParsedGeminiCompletion {
   text: string;
   rawModelParts: GeminiPart[];
   toolCalls: Array<{
-    id: string;
+    id?: string;
     name: string;
     args: Record<string, unknown>;
   }>;
@@ -132,7 +134,7 @@ export function toGeminiFunctionDeclarations(
 export function parseGeminiResponse(data: GeminiApiResponse): ParsedGeminiCompletion {
   const parts = data.candidates?.[0]?.content?.parts ?? [];
   const textChunks: string[] = [];
-  const toolCalls: Array<{ id: string; name: string; args: Record<string, unknown> }> = [];
+  const toolCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
 
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i];
@@ -143,7 +145,7 @@ export function parseGeminiResponse(data: GeminiApiResponse): ParsedGeminiComple
     }
     if (part.functionCall && part.functionCall.name) {
       toolCalls.push({
-        id: part.functionCall.id || `call_${i}`,
+        ...(part.functionCall.id ? { id: part.functionCall.id } : {}),
         name: part.functionCall.name,
         args:
           part.functionCall.args && typeof part.functionCall.args === 'object'
@@ -165,6 +167,8 @@ export function parseGeminiResponse(data: GeminiApiResponse): ParsedGeminiComple
 export interface GeminiDriverOptions {
   fetchImpl?: typeof fetch;
   apiBase?: string;
+  /** Batas waktu per panggilan HTTP ke Gemini agar model macet cepat fallback (default 35 dtk). */
+  requestTimeoutMs?: number;
 }
 
 export class GeminiDriver implements AgentDriver {
@@ -172,6 +176,7 @@ export class GeminiDriver implements AgentDriver {
   private readonly pool: GeminiKeyPool;
   private readonly fetchImpl: typeof fetch;
   private readonly apiBase: string;
+  private readonly requestTimeoutMs: number;
   private readonly declarations: GeminiFunctionDeclaration[];
 
   constructor(core: OfficeCore, pool: GeminiKeyPool, options: GeminiDriverOptions = {}) {
@@ -179,7 +184,47 @@ export class GeminiDriver implements AgentDriver {
     this.pool = pool;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.apiBase = (options.apiBase ?? GEMINI_API_BASE).replace(/\/$/, '');
+    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.declarations = toGeminiFunctionDeclarations();
+  }
+
+  public async checkHealth(): Promise<GatewayHealth> {
+    const checkedAt = new Date().toISOString();
+    const { totalKeys, activeKeys, totalModels, healthyModels } = this.pool.getHealthSummary();
+
+    if (totalKeys === 0) {
+      return {
+        status: 'offline',
+        baseUrl: this.apiBase,
+        checkedAt,
+        detail: 'Tidak ada GOOGLE_API_KEYS yang dikonfigurasi',
+      };
+    }
+
+    if (activeKeys === 0) {
+      return {
+        status: 'degraded',
+        baseUrl: this.apiBase,
+        checkedAt,
+        detail: `Gemini API: semua ${totalKeys} key sedang cooldown`,
+      };
+    }
+
+    if (healthyModels === 0) {
+      return {
+        status: 'degraded',
+        baseUrl: this.apiBase,
+        checkedAt,
+        detail: `Gemini API: ${activeKeys}/${totalKeys} key siap, semua ${totalModels} model sedang cooldown`,
+      };
+    }
+
+    return {
+      status: 'online',
+      baseUrl: this.apiBase,
+      checkedAt,
+      detail: `Gemini API (${activeKeys}/${totalKeys} key siap, ${healthyModels}/${totalModels} model sehat)`,
+    };
   }
 
   public async runTurn(input: AgentTurnInput): Promise<AgentTurnResult> {
@@ -263,7 +308,7 @@ export class GeminiDriver implements AgentDriver {
             steps.push({ seq: steps.length + 1, kind: 'error', name: tc.name, output: errMsg });
             responseParts.push({
               functionResponse: {
-                id: tc.id,
+                ...(tc.id ? { id: tc.id } : {}),
                 name: tc.name,
                 response: { ok: false, output: errMsg },
               },
@@ -288,7 +333,7 @@ export class GeminiDriver implements AgentDriver {
           });
           responseParts.push({
             functionResponse: {
-              id: tc.id,
+              ...(tc.id ? { id: tc.id } : {}),
               name: tc.name,
               response: { ok: execResult.ok, output: execResult.output },
             },
@@ -478,7 +523,13 @@ export class GeminiDriver implements AgentDriver {
       body.tools = [{ functionDeclarations: this.declarations }];
     }
 
+    const attemptSignal =
+      this.requestTimeoutMs > 0
+        ? AbortSignal.any([signal, AbortSignal.timeout(this.requestTimeoutMs)])
+        : signal;
+
     let res: Response;
+    let raw: string;
     try {
       res = await this.fetchImpl(url, {
         method: 'POST',
@@ -487,20 +538,26 @@ export class GeminiDriver implements AgentDriver {
           'x-goog-api-key': apiKey,
         },
         body: JSON.stringify(body),
-        signal,
+        signal: attemptSignal,
       });
+      raw = await res.text();
     } catch (err) {
+      // Hanya lempar balik bila giliran sendiri dibatalkan; timeout per-request (504) memicu fallback model.
       if (signal.aborted) throw err;
-      const msg = err instanceof Error ? err.message : String(err);
+      const isTimeout = attemptSignal.aborted;
+      const msg = isTimeout
+        ? `Timeout permintaan (${Math.max(1, Math.round(this.requestTimeoutMs / 1000))} dtk)`
+        : err instanceof Error
+          ? err.message
+          : String(err);
       return {
         ok: false,
-        status: 503,
+        status: isTimeout ? 504 : 503,
         message: msg.replaceAll(apiKey, maskApiKey(apiKey)),
         retryAfter: null,
       };
     }
 
-    const raw = await res.text();
     let parsedJson: GeminiApiResponse = {};
     try {
       parsedJson = JSON.parse(raw) as GeminiApiResponse;

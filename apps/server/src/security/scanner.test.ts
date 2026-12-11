@@ -40,9 +40,10 @@ describe('Deterministic Security Scanner (Bagian C1)', () => {
     const dir = createFixtureRepo();
     const fakeSk = 'sk-' + 'live99887766554433221100aabbcc';
     const fakeGoogle = 'AIza' + 'SyD99887766554433221100aabbccddeeff';
+    const fakeGoogleAq = 'AQ.' + 'Ab8RN699887766554433221100aabbccddeeff1122334455';
     fs.writeFileSync(
       path.join(dir, 'leaked.ts'),
-      `const a = "${fakeSk}";\nconst b = "${fakeGoogle}";\n`,
+      `const a = "${fakeSk}";\nconst b = "${fakeGoogle}";\nconst c = "${fakeGoogleAq}";\n`,
       'utf8',
     );
 
@@ -50,10 +51,12 @@ describe('Deterministic Security Scanner (Bagian C1)', () => {
     expect(result.passed).toBe(false);
     expect(result.hard.map((f) => f.rule)).toContain('secret-sk-token');
     expect(result.hard.map((f) => f.rule)).toContain('secret-google-api-key');
+    expect(result.hard.map((f) => f.rule)).toContain('secret-google-aq-api-key');
 
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain(fakeSk);
     expect(serialized).not.toContain(fakeGoogle);
+    expect(serialized).not.toContain(fakeGoogleAq);
   });
 
   it('blocks when .gitignore is missing .env or required security patterns', () => {
