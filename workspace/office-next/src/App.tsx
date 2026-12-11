@@ -1,8 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Box,
+  Compass,
+  Crosshair,
+  Eye,
+  LogIn,
+  LogOut,
+  MapPin,
+  Pause,
+  RotateCcw,
+  Sparkles,
+  User,
+  Users,
+  Video,
+  Zap,
+} from 'lucide-react';
 import { type AgentAppearances, type AvatarConfig, type AgentStatus, type ClientCommand, type StateSnapshot, parseServerEvent, roleLabel } from '@office/shared';
 import { IsometricOfficeStage, type CameraMode, type EyeInfo, type StageApi, type StageRoom } from './stage/IsometricOfficeStage';
 import { loadGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './stage/graphics';
-import { InspectorPanel } from './panels/InspectorPanel';
+import { InspectorPanel, type DockTab } from './panels/InspectorPanel';
 import { EyePanel } from './panels/EyePanel';
 import { AvatarStudio, StudioStageOverlay } from './panels/AvatarStudio';
 import { DEFAULT_AVATAR } from './stage/avatar/config';
@@ -118,6 +135,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<StateSnapshot>(FALLBACK_SNAPSHOT);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('raka');
   const [spectatorMode, setSpectatorMode] = useState<boolean>(false);
+  const [dockTab, setDockTab] = useState<DockTab>('inspector');
   const [connection, setConnection] = useState<Connection>(DEMO_BUILD ? 'demo' : 'checking');
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
@@ -293,6 +311,24 @@ export function App() {
     [role],
   );
 
+  const checkGateway = useCallback(async () => {
+    if (role !== 'ceo') return;
+    try {
+      const res = await fetch('/api/gateway/check', { method: 'POST', credentials: 'same-origin' });
+      if (!res.ok) return;
+      const gw = (await res.json()) as StateSnapshot['office']['gateway'];
+      setSnapshot((prev) => ({ ...prev, office: { ...prev.office, gateway: gw } }));
+    } catch {
+      // abaikan error jaringan sementara
+    }
+  }, [role]);
+
+  // Saat CEO masuk (atau pindah antara Mode CEO ↔ Pengunjung), arahkan tab dock yang paling relevan.
+  const ceoActive = connection === 'live' && role === 'ceo' && !spectatorMode;
+  useEffect(() => {
+    setDockTab(ceoActive ? 'dispatch' : 'inspector');
+  }, [ceoActive]);
+
   const handleLogout = useCallback(() => {
     void logout().then(() => {
       setSnapshot(FALLBACK_SNAPSHOT);
@@ -371,7 +407,10 @@ export function App() {
   const viewOnly = spectatorMode || role !== 'ceo';
   const lang = snapshot.office.language;
   const t = (id: string, en: string) => (lang === 'id' ? id : en);
-  const hudButton: React.CSSProperties = { padding: '4px 10px', minHeight: 28, fontSize: 12 };
+  const pendingApprovalCount = useMemo(
+    () => snapshot.approvals.filter((a) => a.status === 'pending').length,
+    [snapshot.approvals],
+  );
   // Mode publik / tamu: status agen dari dunia bersama (tanpa /api/state).
   const agentsView = useMemo(
     () => (live ? snapshot.agents : snapshot.agents.map((a) => (worldStatuses[a.id] ? { ...a, status: worldStatuses[a.id]! } : a))),
@@ -383,21 +422,25 @@ export function App() {
       case 'live':
         return wsConnected && worldStatus === 'open'
           ? { text: 'LIVE', color: 'var(--color-ok)' }
-          : { text: 'Menyambung ulang…', color: 'var(--color-warn)' };
+          : { text: t('Menyambung…', 'Reconnecting…'), color: 'var(--color-warn)' };
       case 'public':
         return worldStatus === 'open'
-          ? { text: 'LIVE · dunia bersama', color: 'var(--color-ok)' }
-          : { text: 'Menyambung…', color: 'var(--color-warn)' };
+          ? { text: t('LIVE · Publik', 'LIVE · Public'), color: 'var(--color-ok)' }
+          : { text: t('Menyambung…', 'Connecting…'), color: 'var(--color-warn)' };
       case 'demo':
-        return null;
+        return { text: t('Simulasi', 'Demo'), color: 'var(--color-focus)' };
       case 'offline':
-        return { text: 'Server mati · simulasi', color: 'var(--color-danger)' };
+        return { text: t('Offline', 'Offline'), color: 'var(--color-danger)' };
       default:
-        return { text: 'Memeriksa…', color: 'var(--color-muted)' };
+        return { text: t('Memeriksa…', 'Checking…'), color: 'var(--color-muted)' };
     }
-  }, [connection, wsConnected, worldStatus]);
+  }, [connection, wsConnected, worldStatus, lang]);
   const who = role
-    ? session?.user ? `${session.user.name} · ${ROLE_LABEL[role]}` : role === 'viewer' ? 'Pengunjung (lihat saja)' : ROLE_LABEL[role]
+    ? session?.user
+      ? `${session.user.name} · ${ROLE_LABEL[role]}`
+      : role === 'viewer'
+        ? t('Pengunjung', 'Viewer')
+        : ROLE_LABEL[role]
     : null;
 
   return (
@@ -409,162 +452,229 @@ export function App() {
         </header>
       )}
       {explorerOpen && <header className="app-header" style={{ flexWrap: 'wrap' }}>
-        <strong>Penjelajah · Lantai 1</strong>
-        <span>{player ? player.name : 'Memuat profil…'}</span>
-        <small className="explorer-desktop-controls">WASD bergerak · Shift berlari · Seret untuk menoleh · E interaksi</small>
-        <button className="explorer-desktop-controls" onClick={() => setFirstPerson((v) => !v)}>Kamera {firstPerson ? 'FPV' : 'TPV'} (V)</button>
-        <button aria-pressed={readerSound} onClick={toggleReaderSound}>Suara pembaca kartu</button>
-        <button onClick={() => setExploring(false)}>Kembali ke kantor</button>
+        <strong>{t('Penjelajah · Lantai 1', 'Explorer · Floor 1')}</strong>
+        <span>{player ? player.name : t('Memuat profil…', 'Loading profile…')}</span>
+        <small className="explorer-desktop-controls">{t('WASD bergerak · Shift berlari · Seret untuk menoleh · E interaksi', 'WASD move · Shift sprint · Drag to look · E interact')}</small>
+        <button className="explorer-desktop-controls" onClick={() => setFirstPerson((v) => !v)}>{t('Kamera', 'Camera')} {firstPerson ? 'FPV' : 'TPV'} (V)</button>
+        <button aria-pressed={readerSound} onClick={toggleReaderSound}>{t('Suara pembaca kartu', 'Card reader sound')}</button>
+        <button onClick={() => setExploring(false)}>{t('Kembali ke kantor', 'Back to office')}</button>
       </header>}
-      {!avatarStudioOpen && !explorerOpen && <header className="app-header" style={{ flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
-          <strong style={{ fontSize: 15, whiteSpace: 'nowrap' }}>
-            {snapshot.office.name.replace(/2\.5D/g, '3D')} · 3D Studio
-          </strong>
-          <span style={{ color: 'var(--color-rule-strong)' }} aria-hidden="true">|</span>
-          <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-            {t('Kantor 3D', '3D Office')}
-          </strong>
-          <span className="mono" style={{ fontSize: 12, color: 'var(--color-muted)', whiteSpace: 'nowrap' }}>
-            {t('Lantai 1 · Jalan Utama + 16 ruangan', 'Floor 1 · Main Corridor + 16 rooms')}
-          </span>
-          {connectionChip && (
-            <span className="chip mono" style={{ color: connectionChip.color, borderColor: connectionChip.color }}>
+      {!avatarStudioOpen && !explorerOpen && (
+        <header className="app-header">
+          {/* Zona Kiri: Identitas & Status Live */}
+          <div className="header-zone header-left">
+            <strong className="brand-title">
+              {snapshot.office.name.replace(/2\.5D/g, '3D')}
+            </strong>
+            <span className="header-divider" aria-hidden="true" />
+            <span className="status-pill mono" style={{ color: connectionChip.color, borderColor: connectionChip.color }}>
+              <span className="status-dot" style={{ background: connectionChip.color, width: 6, height: 6 }} />
               {connectionChip.text}
             </span>
-          )}
-          {loadError && (
-            <span className="chip mono" style={{ fontSize: 11, color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}>
-              GLB Error
-            </span>
-          )}
-        </div>
+            {live && snapshot.office.paused && (
+              <span className="status-pill mono" style={{ color: 'var(--color-warn)', borderColor: 'var(--color-warn)' }}>
+                <Pause size={11} strokeWidth={2} />
+                {t('Dijeda', 'Paused')}
+              </span>
+            )}
+            {live && pendingApprovalCount > 0 && (
+              <button
+                type="button"
+                className="toolbar-alert-btn mono"
+                onClick={() => setDockTab('dispatch')}
+                title={t('Buka permintaan izin menunggu', 'Open pending approval requests')}
+              >
+                <AlertTriangle size={12} strokeWidth={2} />
+                <span>{pendingApprovalCount} {t('izin', 'pending')}</span>
+              </button>
+            )}
+            {loadError && (
+              <span className="status-pill mono" style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}>
+                GLB Error
+              </span>
+            )}
+          </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <select
-            aria-label={t('Fokus kamera ke ruangan', 'Focus the camera on a room')}
-            title={t('Arahkan kamera ke sebuah ruangan Lantai 1', 'Point the camera at a Floor 1 room')}
-            value=""
-            onChange={(e) => {
-              const room = e.target.value as StageRoom;
-              if (room) stageApiRef.current?.focusRoom(room);
-            }}
-            style={{
-              ...hudButton,
-              background: 'var(--color-paper)',
-              color: 'inherit',
-              border: '1px solid var(--color-rule)',
-              borderRadius: 6,
-              cursor: 'pointer',
-            }}
-          >
-            <option value="">{t('Fokus: ruangan…', 'Focus: room…')}</option>
-            {FOCUS_ROOMS.map(([room, id, en]) => (
-              <option key={room} value={room}>{t(id, en)}</option>
-            ))}
-          </select>
-          <select
-            aria-label={t('Lihat kantor dari mata seorang agen', "See the office through an agent's eyes")}
-            title={t('Mata Agen: kamera orang pertama dari mata agen (←/→ ganti, Esc keluar)', 'Agent Eyes: first-person camera (←/→ switch, Esc exit)')}
-            value={eyeInfo?.agentId ?? ''}
-            onChange={(e) => {
-              const id = e.target.value;
-              e.currentTarget.blur();
-              if (id) enterEye(id);
-              else stageApiRef.current?.exitEye();
-            }}
-            style={{
-              ...hudButton,
-              background: 'var(--color-paper)',
-              color: eyeInfo ? 'var(--color-focus)' : 'inherit',
-              border: `1px solid ${eyeInfo ? 'var(--color-focus)' : 'var(--color-rule)'}`,
-              borderRadius: 6,
-              cursor: 'pointer',
-            }}
-          >
-            <option value="">{eyeInfo ? t('Keluar dari Mata Agen', 'Leave Agent Eyes') : t('Mata Agen: pilih…', 'Agent Eyes: pick…')}</option>
-            {agentsView.map((a) => (
-              <option key={a.id} value={a.id}>{t('Mata ', 'Eyes: ')}{a.name}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => stageApiRef.current?.toggleCamera()}
-            aria-pressed={camMode !== 'iso'}
-            title={camMode === 'eye' ? t('Keluar dari Mata Agen', 'Leave Agent Eyes') : t('Ganti kamera isometrik ↔ Free Cam 3D', 'Toggle isometric ↔ Free Cam 3D')}
-            style={{
-              ...hudButton,
-              borderColor: camMode !== 'iso' ? 'var(--color-focus)' : undefined,
-              color: camMode !== 'iso' ? 'var(--color-focus)' : undefined,
-            }}
-          >
-            {camMode === 'eye' ? t('Kamera: Mata Agen', 'Camera: Agent Eyes') : camMode === 'free' ? t('Kamera: Free Cam 3D', 'Camera: Free Cam 3D') : t('Kamera: Isometrik', 'Camera: Isometric')}
-          </button>
-          <button
-            type="button"
-            onClick={() => stageApiRef.current?.resetCamera()}
-            title={t('Reset sudut kamera', 'Reset camera')}
-            style={hudButton}
-          >
-            {t('Reset Kamera', 'Reset Camera')}
-          </button>
-          <button
-            type="button"
-            onClick={() => stageApiRef.current?.focusAgent(selectedAgentId)}
-            title={t('Fokus ke agen terpilih', 'Focus selected agent')}
-            style={{ ...hudButton, borderColor: 'var(--color-focus)', color: 'var(--color-focus)' }}
-          >
-            {t('Fokus Agen', 'Focus Agent')}
-          </button>
-          <button
-            type="button"
-            onClick={toggleGraphics}
-            aria-pressed={graphics === 'high'}
-            title={graphics === 'low'
-              ? t('Hemat: tanpa lampu & bayangan real-time, 30 FPS saat kamera diam. Klik untuk Grafis Tinggi.', 'Saver: no real-time lights or shadows, 30 FPS when idle. Click for High graphics.')
-              : t('Tinggi: 3 lampu dekat kamera + bayangan matahari, 60 FPS. Klik untuk Grafis Hemat.', 'High: 3 lights near the camera + sun shadows, 60 FPS. Click for Saver graphics.')}
-            style={hudButton}
-          >
-            {graphics === 'low' ? t('Grafis: Hemat', 'Graphics: Saver') : t('Grafis: Tinggi', 'Graphics: High')}
-          </button>
+          {/* Zona Tengah: Kontrol Panggung 3D terkelompok */}
+          <div className="header-zone header-center">
+            <div className="toolbar-group" role="group" aria-label={t('Navigasi panggung 3D', '3D stage navigation')}>
+              <label className="toolbar-select-wrap" title={t('Arahkan kamera ke sebuah ruangan Lantai 1', 'Focus camera on a Floor 1 room')}>
+                <MapPin size={13} strokeWidth={1.8} className="toolbar-icon" aria-hidden="true" />
+                <select
+                  aria-label={t('Fokus kamera ke ruangan', 'Focus the camera on a room')}
+                  value=""
+                  onChange={(e) => {
+                    const room = e.target.value as StageRoom;
+                    if (room) stageApiRef.current?.focusRoom(room);
+                  }}
+                  className="toolbar-select"
+                >
+                  <option value="">{t('Ruangan…', 'Room…')}</option>
+                  {FOCUS_ROOMS.map(([room, id, en]) => (
+                    <option key={room} value={room}>{t(id, en)}</option>
+                  ))}
+                </select>
+              </label>
 
-          {live && role === 'ceo' && (
-            <button type="button" onClick={() => setSpectatorMode((v) => !v)} aria-pressed={spectatorMode} style={hudButton}>
-              {spectatorMode ? 'Tampilan: Pengunjung' : 'Tampilan: CEO'}
-            </button>
-          )}
-          {live && role === 'ceo' && (
-            <button type="button" onClick={() => setShowUsers(true)} style={hudButton} title="Akun Google: naikkan ke karyawan, turunkan, atau blokir">
-              Pengguna
-            </button>
-          )}
-          {canEditAvatar && <button style={hudButton} onClick={() => { setFirstPerson(false); setExploring(true); }}>Jelajahi lantai 1</button>}
-          {canEditAvatar && (
-            <button type="button" ref={avatarButtonRef} style={hudButton} onClick={() => {
-              setStudioAvatar({ config: DEFAULT_AVATAR });
-              setStudioPose('stand');
-              setStudioAngle(0.34);
-              setShowAvatarStudio(true);
-            }}>Avatar Saya</button>
-          )}
-          {who && <span className="chip mono" title="Sesi saat ini">{who}</span>}
-          {role && (
-            <button type="button" onClick={handleLogout} style={hudButton}>
-              Keluar
-            </button>
-          )}
-          {publicView && !role && (
-            <button type="button" className="btn-primary" onClick={() => setShowLogin(true)} style={hudButton}>
-              Masuk
-            </button>
-          )}
-          {(connection === 'demo' || connection === 'offline') && !DEMO_BUILD && (
-            <button type="button" onClick={() => void checkSession()} style={hudButton}>
-              {connection === 'offline' ? 'Coba sambung lagi' : 'Masuk ke kantor live'}
-            </button>
-          )}
-        </div>
-      </header>}
+              <label
+                className={`toolbar-select-wrap ${eyeInfo ? 'is-active' : ''}`}
+                title={t('Mata Agen: kamera orang pertama dari mata agen (←/→ ganti, Esc keluar)', 'Agent Eyes: first-person camera (←/→ switch, Esc exit)')}
+              >
+                <Eye size={13} strokeWidth={1.8} className="toolbar-icon" aria-hidden="true" />
+                <select
+                  aria-label={t('Lihat kantor dari mata seorang agen', "See the office through an agent's eyes")}
+                  value={eyeInfo?.agentId ?? ''}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    e.currentTarget.blur();
+                    if (id) enterEye(id);
+                    else stageApiRef.current?.exitEye();
+                  }}
+                  className="toolbar-select"
+                >
+                  <option value="">{eyeInfo ? t('Keluar Mata Agen', 'Exit Agent Eyes') : t('Mata Agen…', 'Agent Eyes…')}</option>
+                  {agentsView.map((a) => (
+                    <option key={a.id} value={a.id}>{t('Mata ', 'Eyes: ')}{a.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <span className="toolbar-sep" aria-hidden="true" />
+
+              <button
+                type="button"
+                className={`toolbar-btn ${camMode !== 'iso' ? 'is-focus' : ''}`}
+                onClick={() => stageApiRef.current?.toggleCamera()}
+                aria-pressed={camMode !== 'iso'}
+                title={camMode === 'eye' ? t('Keluar dari Mata Agen', 'Leave Agent Eyes') : t('Ganti kamera isometrik ↔ Free Cam 3D', 'Toggle isometric ↔ Free Cam 3D')}
+              >
+                {camMode === 'free' ? <Video size={13} strokeWidth={1.8} /> : <Box size={13} strokeWidth={1.8} />}
+                <span>{camMode === 'eye' ? t('Mata Agen', 'Agent Eyes') : camMode === 'free' ? 'Free Cam' : t('Isometrik', 'Isometric')}</span>
+              </button>
+
+              <button
+                type="button"
+                className="toolbar-icon-btn"
+                onClick={() => stageApiRef.current?.resetCamera()}
+                title={t('Reset sudut kamera', 'Reset camera')}
+                aria-label={t('Reset sudut kamera', 'Reset camera')}
+              >
+                <RotateCcw size={14} strokeWidth={1.8} />
+              </button>
+
+              <button
+                type="button"
+                className="toolbar-icon-btn is-focus"
+                onClick={() => stageApiRef.current?.focusAgent(selectedAgentId)}
+                title={t('Fokus ke agen terpilih', 'Focus selected agent')}
+                aria-label={t('Fokus ke agen terpilih', 'Focus selected agent')}
+              >
+                <Crosshair size={14} strokeWidth={1.8} />
+              </button>
+
+              <span className="toolbar-sep" aria-hidden="true" />
+
+              <button
+                type="button"
+                className={`toolbar-btn ${graphics === 'high' ? 'is-accent' : ''}`}
+                onClick={toggleGraphics}
+                aria-pressed={graphics === 'high'}
+                title={graphics === 'low'
+                  ? t('Hemat: tanpa bayangan real-time, 30 FPS saat diam. Klik untuk Grafis Tinggi.', 'Saver: no real-time shadows, 30 FPS idle. Click for High graphics.')
+                  : t('Tinggi: 3 lampu dekat kamera + bayangan matahari, 60 FPS. Klik untuk Grafis Hemat.', 'High: 3 lights + sun shadows, 60 FPS. Click for Saver graphics.')}
+              >
+                {graphics === 'low' ? <Zap size={13} strokeWidth={1.8} /> : <Sparkles size={13} strokeWidth={1.8} />}
+                <span>{graphics === 'low' ? t('Hemat', 'Saver') : t('Tinggi', 'High')}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Zona Kanan: Aksi Peran & Sesi */}
+          <div className="header-zone header-right">
+            {canEditAvatar && (
+              <div className="toolbar-group" role="group" aria-label={t('Eksplorasi & Avatar', 'Explore & Avatar')}>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  onClick={() => { setFirstPerson(false); setExploring(true); }}
+                  title={t('Masuk ke Lobi dan jelajahi Lantai 1 (FPV/TPV)', 'Enter Lobby and explore Floor 1 (FPV/TPV)')}
+                >
+                  <Compass size={13} strokeWidth={1.8} />
+                  <span>{t('Jelajahi', 'Explore')}</span>
+                </button>
+                <button
+                  type="button"
+                  ref={avatarButtonRef}
+                  className="toolbar-btn"
+                  onClick={() => {
+                    setStudioAvatar({ config: DEFAULT_AVATAR });
+                    setStudioPose('stand');
+                    setStudioAngle(0.34);
+                    setShowAvatarStudio(true);
+                  }}
+                >
+                  <User size={13} strokeWidth={1.8} />
+                  <span>{t('Avatar', 'Avatar')}</span>
+                </button>
+              </div>
+            )}
+
+            {live && role === 'ceo' && (
+              <div className="mode-switch" role="group" aria-label={t('Pilih tampilan CEO atau Pengunjung', 'Switch CEO or Visitor view')}>
+                <button
+                  type="button"
+                  className={`mode-switch-btn ${!spectatorMode ? 'active-ceo' : ''}`}
+                  aria-pressed={!spectatorMode}
+                  onClick={() => setSpectatorMode(false)}
+                >
+                  CEO
+                </button>
+                <button
+                  type="button"
+                  className={`mode-switch-btn ${spectatorMode ? 'active-viewer' : ''}`}
+                  aria-pressed={spectatorMode}
+                  onClick={() => setSpectatorMode(true)}
+                >
+                  {t('Pengunjung', 'Visitor')}
+                </button>
+              </div>
+            )}
+
+            {live && role === 'ceo' && !spectatorMode && (
+              <button
+                type="button"
+                className="toolbar-btn-solid"
+                onClick={() => setShowUsers(true)}
+                title={t('Kelola akun Google: karyawan, tamu, atau blokir', 'Manage Google accounts: employee, guest, or block')}
+              >
+                <Users size={13} strokeWidth={1.8} />
+                <span>{t('Pengguna', 'Users')}</span>
+              </button>
+            )}
+
+            {role ? (
+              <button
+                type="button"
+                className="toolbar-btn-solid"
+                onClick={handleLogout}
+                title={who ? `${t('Keluar dari', 'Sign out from')} ${who}` : t('Keluar', 'Sign out')}
+              >
+                <LogOut size={13} strokeWidth={1.8} />
+                <span>{t('Keluar', 'Sign out')}</span>
+              </button>
+            ) : publicView ? (
+              <button type="button" className="btn-primary toolbar-btn-solid" onClick={() => setShowLogin(true)}>
+                <LogIn size={13} strokeWidth={2} />
+                <span>{t('Masuk', 'Sign in')}</span>
+              </button>
+            ) : (connection === 'demo' || connection === 'offline') && !DEMO_BUILD ? (
+              <button type="button" className="toolbar-btn-solid" onClick={() => void checkSession()}>
+                {connection === 'offline' ? t('Sambung lagi', 'Reconnect') : t('Kantor live', 'Live office')}
+              </button>
+            ) : null}
+          </div>
+        </header>
+      )}
 
       <main style={explorerOpen ? { gridTemplateColumns: '1fr', gridTemplateRows: '1fr' } : undefined} className={`workbench-shell${avatarStudioOpen ? ' avatar-studio-shell' : ''}`}>
         <IsometricOfficeStage
@@ -614,17 +724,25 @@ export function App() {
           <InspectorPanel
             agents={agentsView}
             tasks={snapshot.tasks}
+            messages={snapshot.messages}
             approvals={snapshot.approvals}
             selectedAgent={selectedAgent}
             git={snapshot.git}
             securityFindings={snapshot.securityFindings ?? []}
+            gateway={snapshot.office.gateway}
+            officeMode={snapshot.office.mode}
+            officePaused={snapshot.office.paused}
             language={lang}
             live={live}
             publicView={publicView}
             role={role}
             viewOnly={viewOnly}
+            activeTab={dockTab}
+            onTabChange={setDockTab}
             onSelectAgent={setSelectedAgentId}
             onRespondApproval={(id, approved) => sendCommand({ type: 'approval.respond', id, approved })}
+            onSendCommand={sendCommand}
+            onCheckGateway={() => void checkGateway()}
             onEye={enterEye}
           />
         )}

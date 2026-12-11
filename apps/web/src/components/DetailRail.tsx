@@ -37,9 +37,21 @@ export function DetailRail({
 }: DetailRailProps) {
   const [tab, setTab] = useState<'detail' | 'files'>('detail');
   const [files, setFiles] = useState<string[]>([]);
+  const [fileQuery, setFileQuery] = useState('');
+  const [showBuildAssets, setShowBuildAssets] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<string>('');
   const [loadingFiles, setLoadingFiles] = useState(false);
+
+  const visibleFiles = files.filter((f) => {
+    if (!showBuildAssets && (f.includes('/dist/') || f.startsWith('dist/') || /\.(woff2?|ttf|eot|glb|png|webp|ico)$/i.test(f))) {
+      return false;
+    }
+    if (fileQuery.trim() && !f.toLowerCase().includes(fileQuery.trim().toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
 
   const pendingApprovals = approvals.filter((a) => a.status === 'pending');
   const agentMap = new Map(agents.map((a) => [a.id, a]));
@@ -301,7 +313,7 @@ export function DetailRail({
               void fetchFiles();
             }}
           >
-            Workspace ({files.length})
+            Workspace ({visibleFiles.length})
           </button>
         </div>
 
@@ -415,15 +427,40 @@ export function DetailRail({
         </div>
       ) : (
         <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <input
+              type="search"
+              value={fileQuery}
+              onChange={(e) => setFileQuery(e.target.value)}
+              placeholder={language === 'id' ? 'Cari file di workspace…' : 'Filter workspace files…'}
+              aria-label={language === 'id' ? 'Cari file di workspace' : 'Filter workspace files'}
+              style={{
+                background: 'var(--ink)',
+                border: '1px solid var(--rule-strong)',
+                borderRadius: 6,
+                padding: '6px 10px',
+                fontSize: 12,
+                minHeight: 32,
+              }}
+            />
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={showBuildAssets}
+                onChange={(e) => setShowBuildAssets(e.target.checked)}
+              />
+              <span>{language === 'id' ? 'Tampilkan aset build & dist/' : 'Show dist/ & binary assets'}</span>
+            </label>
+          </div>
           {loadingFiles ? (
             <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>Memuat daftar file...</div>
-          ) : files.length === 0 ? (
+          ) : visibleFiles.length === 0 ? (
             <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-              {language === 'id' ? 'Belum ada file di workspace/.' : 'No files in workspace/.'}
+              {language === 'id' ? 'Tidak ada file sumber yang cocok.' : 'No matching source files.'}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {files.map((f) => (
+              {visibleFiles.map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -440,11 +477,11 @@ export function DetailRail({
                   }}
                 >
                   {f.endsWith('/') ? (
-                    <FolderOpen size={13} strokeWidth={1.5} color="var(--signal)" />
+                    <FolderOpen size={13} strokeWidth={1.5} color="var(--signal)" style={{ flexShrink: 0 }} />
                   ) : (
-                    <FileText size={13} strokeWidth={1.5} color="var(--data)" />
+                    <FileText size={13} strokeWidth={1.5} color="var(--data)" style={{ flexShrink: 0 }} />
                   )}
-                  <span className="mono">{f}</span>
+                  <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f}</span>
                 </button>
               ))}
             </div>
