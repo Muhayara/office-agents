@@ -856,3 +856,11 @@ Pada perangkat sentuh, joystick kiri memakai arah relatif terhadap kamera. Usap 
 Ketukan memilih permukaan lantai yang terlihat, lalu memakai graf navigasi gedung dan grid tabrakan untuk menentukan jalur. Pemain tetap bergerak melalui pemeriksaan tabrakan yang dipakai joystick dan WASD. Pintu sensor serta agen diperiksa selama bergerak. Gerak manual dan interaksi sentuh membatalkan rute, sementara rute yang tertahan lebih dari 2,5 detik simulasi berhenti.
 
 Chromium WebGL pada emulasi HP 390 × 844 px menerima input sentuh untuk kedua kamera. Joystick menggerakkan avatar sampai permukaan di sisi selatan Lobi menahannya, lalu berhenti saat dilepas. Usap kanan mengubah yaw. Ketukan pada lantai tidak menggerakkan avatar sebelum opsi diaktifkan. Setelah diaktifkan, TPV dan FPV berhenti masing-masing sekitar 2 cm dan 1 cm dari titik tujuan di Lobi. Tombol V memilih kamera, dan tombol E membuat avatar duduk lalu berdiri lagi di sofa Lounge dalam kedua mode. Pengujian memakai titik awal terpisah di Lobi dan Lounge. Uji grid juga memeriksa rute memutari penghalang dan penolakan tujuan di ruang terkunci.
+
+### 10.19 F6 — Audio kantor
+
+Tombol **Audio kantor** mengaktifkan Web Audio setelah interaksi pengguna. Slider mengatur volume 0–100. Enam sampel OGG orisinal berlisensi CC0 (109.894 byte total) dimuat setelah audio diaktifkan. Sumber spasial menggunakan posisi avatar pemain atau agen yang diikuti, dengan batas delapan suara dan jarak paling jauh 10 m. Grid tabrakan meredam sumber di balik dinding buram dengan penapis low-pass 650 Hz.
+
+Suara pintu, lift, pembaca kartu, dan bel rapat dipicu perubahan keadaan. Langkah memakai jarak berjalan avatar dan jenis lantai. Ketikan, mesin espresso, air mancur Garden, dan dengung Server/IT berjalan selama kondisi masing-masing terpenuhi. Kamera ikhtisar hanya memutar bel rapat dan notifikasi persetujuan CEO.
+
+Uji Chromium WebGL dengan server mock memeriksa langkah Lobi dan Garden, desis pintu, bip izin, espresso, denting lift, ambience Garden dan Server/IT, serta ketikan dan ambience saat memakai Mata Agen. Pada sumber air mancur yang sama, cutoff terukur 9.500 Hz dari sisi Garden dan 650 Hz dari balik dinding Server/IT. Pengujian juga memeriksa muat-saat-diaktifkan, slider, mute, dan bel rapat dalam mode ikhtisar.

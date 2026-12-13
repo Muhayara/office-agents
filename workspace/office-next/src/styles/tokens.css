@@ -1161,3 +1161,14 @@ select:focus-visible,
     transition-duration: 0.01ms !important;
   }
 }
+
+.office-audio-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.office-audio-controls input[type="range"] {
+  width: 5rem;
+  accent-color: var(--color-accent);
+}

@@ -1,3 +1,5 @@
+import { SceneAudio } from './audio/sceneAudio';
+import type { OfficeAudio } from './audio/officeAudio';
 import { ExplorerTouchControls } from './ExplorerTouchControls';
 import { planExplorerRoute } from './avatar/explorerRoute';
 import { FloorCollision } from './floorCollision';
@@ -158,6 +160,7 @@ interface IsometricOfficeStageProps {
   firstPerson?: boolean;
   onToggleExplorerCamera?: () => void;
   employeeAccess?: boolean;
+  audio?: OfficeAudio;
   onCardRead?: (access: 'granted' | 'denied') => void;
   studio?: boolean;
   studioPreview?: StudioPreview;
@@ -237,7 +240,7 @@ export function IsometricOfficeStage({
   onEyeInfo,
   headBob = true,
   overlay,
-  explorer, firstPerson = false, onToggleExplorerCamera, employeeAccess = false, onCardRead,
+  explorer, firstPerson = false, onToggleExplorerCamera, employeeAccess = false, onCardRead, audio,
   studio: studioMode = false,
   studioPreview,
   agentAppearances,
@@ -856,6 +859,15 @@ export function IsometricOfficeStage({
     // ================================================================
     const nav = createFloor1Nav();
     const worldSpots = floor1Spots();
+    const sceneAudio = audio && new SceneAudio(audio, collision, point => nav.roomAt(point),
+      new Set(restrictedDoors.map(({ door }) => door.group)), {
+      // Letakkan sumber di sisi lorong agar badan air mancur sendiri tidak menutup suaranya.
+      fountain: { x: ROOM_GARDEN.origin.x + GARDEN.fountain.x + 0.42, z: ROOM_GARDEN.origin.z + GARDEN.fountain.z },
+      server: worldSpots.serverInspect, coffee: worldSpots.coffeeQueue[0]!,
+      lift: worldSpots.access.lift, board: worldSpots.boardDoorInside,
+    });
+    const audioDirection = new THREE.Vector3();
+    const cardSounds: Array<{ access: 'granted' | 'denied'; point: Pt }> = [];
     const boardDoorWorld = () => {
       const v = board.group.localToWorld(new THREE.Vector3(BOARDROOM.doorInside.x, 0, BOARDROOM.doorInside.z));
       return { x: v.x, z: v.z };
@@ -1476,7 +1488,11 @@ export function IsometricOfficeStage({
         const mayExit = Boolean(position && position.x > zone.minX && position.x < zone.maxX
           && position.z > zone.minZ && position.z < zone.maxZ);
         const access = door.updateAccess(dt, agentPts, position, mayEnter, mayExit);
-        if (access) cardReadRef.current?.(access);
+        if (access) {
+          cardReadRef.current?.(access);
+          const gate = collision.doorSources.find(source => source.group === door.group);
+          if (gate) cardSounds.push({ access, point: gate.point });
+        }
       }
       collision.restricted = restricted;
       lobby.update(dt, visitors);
@@ -1643,6 +1659,20 @@ export function IsometricOfficeStage({
       }
       if (player) feedRef.current?.setVisitor(player.rig.group.position);
       const camera = player?.camera ?? cam.active();
+      if (sceneAudio && view && !document.hidden) {
+        const playerPoint = player?.rig.group.position;
+        const eyePoint = eye.viewing ? view.agents.find(agent => agent.id === eye.agentId && agent.vis) : undefined;
+        camera.getWorldDirection(audioDirection);
+        sceneAudio.update({
+          time: globalTime, listener: playerPoint ?? eyePoint, right: { x: -audioDirection.z, z: audioDirection.x },
+          player: player?.sitting ? undefined : playerPoint, agents: view.agents,
+          brewing: feedRef.current?.visitorActivity().kind === 'brewing', lift: view.props.liftCalled,
+          meeting: Boolean(view.props.meeting), overview: !studioRef.current,
+        });
+        for (const sound of cardSounds) audio?.play(sound.access, 0.48, sound.point);
+      }
+      cardSounds.length = 0;
+
       // F3: beacon status melayang setinggi mata agen yang duduk — di mode mata, beacon dalam 3,5 m (dan milik
       // agen yang diikuti) disembunyikan supaya tidak menutupi pandangan.
       if (eye.viewing || beaconsHiddenForEye) {
@@ -1756,6 +1786,7 @@ export function IsometricOfficeStage({
       const t0 = performance.now();
       const dt = Math.min(clock.getDelta(), 0.1);
       if (studioOpen) {
+        audio?.setListener(undefined);
         previewScene?.render(renderer, previewRef.current ?? null, dt, motionQuery?.matches ?? false);
         return;
       }
@@ -1797,7 +1828,8 @@ export function IsometricOfficeStage({
     };
     /** Tab kembali aktif: jangan lompatkan simulasi sebesar lamanya tab tersembunyi. */
     const onVisibility = () => {
-      if (!document.hidden) { clock.getDelta(); nextFrameAt = 0; }
+      if (document.hidden) audio?.clear();
+      else { clock.getDelta(); nextFrameAt = 0; }
     };
     document.addEventListener('visibilitychange', onVisibility);
 
@@ -2003,6 +2035,7 @@ export function IsometricOfficeStage({
       };
       win.__officeStageDebug = {
         collision: debugCollision,
+        audio: () => audio?.debug() ?? [],
         collisionMap: () => ({
           collision, zones, pending: dirtyRooms.size + Number(Boolean(baking)), spawn: lobby.spawnWorld(),
           tickDoors(dt: number, points: Pt[]) {
@@ -2279,6 +2312,7 @@ export function IsometricOfficeStage({
       for (const tpl of templates.values()) {
         if (tpl.scene) disposeObject(tpl.scene);
       }
+      audio?.clear();
       contactShadows.dispose();
       lightPools.dispose();
       deskGlows.dispose();

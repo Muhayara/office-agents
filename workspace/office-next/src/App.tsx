@@ -14,10 +14,13 @@ import {
   User,
   Users,
   Video,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import { type AgentAppearances, type AvatarConfig, type AgentStatus, type ClientCommand, type StateSnapshot, parseServerEvent, roleLabel } from '@office/shared';
 import { IsometricOfficeStage, type CameraMode, type EyeInfo, type StageApi, type StageRoom } from './stage/IsometricOfficeStage';
+import { OfficeAudio } from './stage/audio/officeAudio';
 import { loadGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from './stage/graphics';
 import { InspectorPanel, type DockTab } from './panels/InspectorPanel';
 import { EyePanel } from './panels/EyePanel';
@@ -343,33 +346,26 @@ export function App() {
   const [exploring, setExploring] = useState(false);
   const [player, setPlayer] = useState<AvatarConfig | null>(null);
   const [firstPerson, setFirstPerson] = useState(false);
-  const [readerSound, setReaderSound] = useState(false);
-  const readerAudio = useRef<AudioContext | null>(null);
-  useEffect(() => () => { void readerAudio.current?.close().catch(() => {}); readerAudio.current = null; }, []);
-  const toggleReaderSound = () => {
-    if (readerSound) { setReaderSound(false); return; }
+  const [audio] = useState(() => new OfficeAudio());
+  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [volume, setVolume] = useState(65);
+  useEffect(() => () => audio.dispose(), [audio]);
+  const toggleAudio = async () => {
+    if (audioEnabled) {
+      audio.mute();
+      setAudioEnabled(false);
+      return;
+    }
     try {
-      const audio = readerAudio.current ??= new AudioContext();
-      void audio.resume().then(() => setReaderSound(true)).catch(() => setNotice('Suara pembaca kartu tidak tersedia.'));
+      if (await audio.enable()) setAudioEnabled(true);
     } catch {
-      setNotice('Suara pembaca kartu tidak tersedia.');
+      setNotice('Audio kantor tidak tersedia.');
     }
   };
   const onCardRead = (access: 'granted' | 'denied') => {
     if (access === 'denied') setNotice('Ruang ini khusus karyawan');
-    const audio = readerAudio.current;
-    if (!readerSound || audio?.state !== 'running') return;
-    const tone = audio.createOscillator();
-    const gain = audio.createGain();
-    const now = audio.currentTime;
-    tone.frequency.value = access === 'granted' ? 880 : 220;
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    tone.connect(gain).connect(audio.destination);
-    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
-    tone.start(now);
-    tone.stop(now + 0.16);
   };
+
   const explorerOpen = canEditAvatar && exploring;
   useEffect(() => {
     if (!explorerOpen || !role) return;
@@ -407,9 +403,31 @@ export function App() {
   const viewOnly = spectatorMode || role !== 'ceo';
   const lang = snapshot.office.language;
   const t = (id: string, en: string) => (lang === 'id' ? id : en);
-  const pendingApprovalCount = useMemo(
-    () => snapshot.approvals.filter((a) => a.status === 'pending').length,
+  const pendingApprovalIds = useMemo(
+    () => snapshot.approvals.filter(approval => approval.status === 'pending').map(approval => approval.id),
     [snapshot.approvals],
+  );
+  const pendingApprovalCount = pendingApprovalIds.length;
+  const previousApprovals = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const earlier = previousApprovals.current;
+    if (live && !viewOnly && earlier && pendingApprovalIds.some(id => !earlier.has(id))) audio.play('notice', 0.36);
+    previousApprovals.current = live && !viewOnly ? new Set(pendingApprovalIds) : null;
+  }, [audio, live, pendingApprovalIds, viewOnly]);
+  const audioControls = (
+    <div className="office-audio-controls">
+      <button type="button" className="toolbar-icon-btn" aria-pressed={audioEnabled}
+        aria-label={t('Audio kantor', 'Office audio')} title={t('Audio kantor', 'Office audio')} onClick={toggleAudio}>
+        {audioEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+      </button>
+      <input type="range" min="0" max="100" value={volume}
+        aria-label={t('Volume audio kantor', 'Office audio volume')}
+        onChange={(event) => {
+          const value = Number(event.currentTarget.value);
+          setVolume(value);
+          audio.setVolume(value / 100);
+        }} />
+    </div>
   );
   // Mode publik / tamu: status agen dari dunia bersama (tanpa /api/state).
   const agentsView = useMemo(
@@ -456,7 +474,7 @@ export function App() {
         <span>{player ? player.name : t('Memuat profil…', 'Loading profile…')}</span>
         <small className="explorer-desktop-controls">{t('WASD bergerak · Shift berlari · Seret untuk menoleh · E interaksi', 'WASD move · Shift sprint · Drag to look · E interact')}</small>
         <button className="explorer-desktop-controls" onClick={() => setFirstPerson((v) => !v)}>{t('Kamera', 'Camera')} {firstPerson ? 'FPV' : 'TPV'} (V)</button>
-        <button aria-pressed={readerSound} onClick={toggleReaderSound}>{t('Suara pembaca kartu', 'Card reader sound')}</button>
+        {audioControls}
         <button onClick={() => setExploring(false)}>{t('Kembali ke kantor', 'Back to office')}</button>
       </header>}
       {!avatarStudioOpen && !explorerOpen && (
@@ -591,6 +609,7 @@ export function App() {
 
           {/* Zona Kanan: Aksi Peran & Sesi */}
           <div className="header-zone header-right">
+            {audioControls}
             {canEditAvatar && (
               <div className="toolbar-group" role="group" aria-label={t('Eksplorasi & Avatar', 'Explore & Avatar')}>
                 <button
@@ -693,6 +712,7 @@ export function App() {
           explorer={explorerOpen ? player : null}
           employeeAccess={role === 'ceo' || role === 'employee'}
           onCardRead={onCardRead}
+          audio={audio}
           firstPerson={firstPerson}
           onToggleExplorerCamera={() => setFirstPerson(v => !v)}
           studio={avatarStudioOpen}

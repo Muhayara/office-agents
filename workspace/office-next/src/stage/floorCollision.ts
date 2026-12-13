@@ -9,7 +9,7 @@ const X = -7, Z = -5, W = 760, H = 368;
 export const FLOOR_GRID_BOUNDS = { x: X, z: Z, width: W * CELL, depth: H * CELL };
 const col = (x: number) => Math.floor((x - X) / CELL);
 const row = (z: number) => Math.floor((z - Z) / CELL);
-type Door = { span: WalkZone; open: () => number; leaves: THREE.Object3D[] };
+type Door = { group: THREE.Object3D; point: Pt; span: WalkZone; open: () => number; leaves: THREE.Object3D[] };
 
 function touches(x: number, z: number, r: number, box: WalkZone, from?: Pt) {
   const dx = Math.max(box.minX - Math.max(x, from?.x ?? x), 0, Math.min(x, from?.x ?? x) - box.maxX);
@@ -60,6 +60,7 @@ export class FloorCollision {
   private layers = new Map<THREE.Object3D, Uint8Array>();
   private doors = new Map<THREE.Object3D, Door[]>();
   private activeDoors: Door[] = [];
+  get doorSources(): readonly Door[] { return this.activeDoors; }
   private leafBoxes: WalkZone[] = [];
   agents: readonly Pt[] = [];
   restricted: WalkZone[] = [];
@@ -82,7 +83,7 @@ export class FloorCollision {
       const gate = collisionDoors.get(obj);
       if (gate) {
         const box = new THREE.Box3(new THREE.Vector3(gate.min, 0, gate.z - 0.07), new THREE.Vector3(gate.max, 1.8, gate.z + 0.07)).applyMatrix4(obj.matrixWorld);
-        doors.push({ span: { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z }, open: gate.open, leaves: gate.leaves });
+        doors.push({ group: obj, point: { x: (box.min.x + box.max.x) / 2, z: (box.min.z + box.max.z) / 2 }, span: { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z }, open: gate.open, leaves: gate.leaves });
       }
       if (obj instanceof THREE.Mesh && !(obj instanceof THREE.SkinnedMesh)) {
         const geometry = obj.geometry;
