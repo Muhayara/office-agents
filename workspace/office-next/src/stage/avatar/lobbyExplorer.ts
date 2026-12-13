@@ -5,6 +5,9 @@ import { type Pt, type Spot } from '../layout';
 import { AvatarRig, type AvatarShared } from './rig';
 import { poseWalk, poseStand, poseSit, armFK, approachAngle, type SitParams } from './poses';
 
+const CAMERA_RADIUS = 0.08;
+const CAMERA_CLEARANCE = 0.65;
+
 /** Pemain muncul di Lobi dan bergerak dalam grid lantai. */
 export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: AvatarShared, canvas: HTMLCanvasElement, collision: FloorCollision, onFloorTap?: (x: number, y: number) => void) {
   const rig = new AvatarRig(config, {}, shared);
@@ -22,7 +25,10 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
   const keys = new Set<string>();
   const target = new THREE.Vector3();
   const forward = new THREE.Vector3();
+  const boomForward = new THREE.Vector3();
   const desired = new THREE.Vector3();
+  let boomDistance: number | undefined;
+  let boomYaw = spawn.rotY, boomPitch = 0;
   let yaw = spawn.rotY, pitch = 0, phase = 0;
   let drag: number | null = null;
   let touch: { id: number; look: boolean; x: number; y: number; travel: number } | null = null;
@@ -167,20 +173,54 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
       forward.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       camera.position.copy(target);
       let seatView = false;
+      let hardDistance = 0;
       if (!firstPerson) {
-        desired.copy(target).addScaledVector(forward, -2.2);
-        desired.x -= Math.cos(yaw) * 0.26;
-        desired.z += Math.sin(yaw) * 0.26;
+        // Redam laju sapuan lengan kamera di tikungan agar sensor sempat menariknya dari dinding.
+        boomYaw = approachAngle(boomYaw, yaw, dt * 4.5);
+        boomPitch = THREE.MathUtils.damp(boomPitch, pitch, 13, dt);
+        boomForward.set(Math.sin(boomYaw) * Math.cos(boomPitch), Math.sin(boomPitch), Math.cos(boomYaw) * Math.cos(boomPitch));
+        desired.copy(target).addScaledVector(boomForward, -2.2);
+        desired.x -= Math.cos(boomYaw) * 0.26;
+        desired.z += Math.sin(boomYaw) * 0.26;
         desired.y = THREE.MathUtils.clamp(desired.y + 0.35, 0.35, 2.95);
-        const steps = Math.ceil(desired.distanceTo(target) / 0.04);
+        const length = desired.distanceTo(target);
+        const steps = Math.ceil(length / 0.04);
+        hardDistance = length;
+        let preferredDistance = length;
         for (let i = 1; i <= steps; i++) {
           const t = i / steps;
           const x = target.x + (desired.x-target.x)*t, z = target.z + (desired.z-target.z)*t;
-          if (!collision.clear(x,z,0.08)) break;
-          camera.position.lerpVectors(target,desired,t);
+          if (!collision.clear(x, z, CAMERA_RADIUS)) {
+            hardDistance = length * (i - 1) / steps;
+            break;
+          }
+
+          // Tarik kamera saat rintangan mendekati jalurnya agar perubahan di sudut tidak mendadak.
+          const along = t * length;
+          const padding = CAMERA_CLEARANCE * Math.min(1, along / 0.7);
+          if (along >= preferredDistance || collision.clear(x, z, CAMERA_RADIUS + padding)) continue;
+          let clearRadius = CAMERA_RADIUS, blockedRadius = CAMERA_RADIUS + padding;
+          for (let probe = 0; probe < 4; probe++) {
+            const radius = (clearRadius + blockedRadius) / 2;
+            if (collision.clear(x, z, radius)) clearRadius = radius;
+            else blockedRadius = radius;
+          }
+          const clearance = (clearRadius + blockedRadius) / 2 - CAMERA_RADIUS;
+          const fraction = THREE.MathUtils.smoothstep(clearance, 0, padding);
+          preferredDistance = Math.min(preferredDistance, along + (length - along) * fraction);
         }
+        preferredDistance = Math.min(preferredDistance, hardDistance);
+        const previous = boomDistance ?? preferredDistance;
+        const damping = preferredDistance < previous ? 27 : 5;
+        // Batas fisik tetap berlaku pada frame ini, termasuk jika pintu atau agen baru menghalangi.
+        boomDistance = Math.min(hardDistance, THREE.MathUtils.damp(previous, preferredDistance, damping, dt));
+        camera.position.lerpVectors(target, desired, boomDistance / length);
+      } else {
+        boomDistance = undefined;
+        boomYaw = yaw;
+        boomPitch = pitch;
       }
-      if (!firstPerson && seat && camera.position.distanceTo(target) < 0.55
+      if (!firstPerson && seat && hardDistance < 0.55
         && collision.clear(seat.origin.x, seat.origin.z, 0.12)) {
         // Aisle tempat pemain berdiri menjadi sudut TPV jika sandaran atau dinding
         // menghalangi kamera belakang. Kamera tetap dapat melihat avatar yang duduk.
@@ -198,6 +238,7 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
         }
       }
       if (screen) {
+        boomDistance = undefined;
         const dx = screen.x - target.x, dz = screen.z - target.z;
         const range = Math.hypot(dx, dz);
         // Dekati layar dari sisi pemain, dengan ruang untuk lensa dan raycast kamera.

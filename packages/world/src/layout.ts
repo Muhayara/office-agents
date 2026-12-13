@@ -353,8 +353,8 @@ export const LOBBY = {
 
 /** Lounge (LOKAL terhadap pusat Room_LoungeRelax). Lantai bersih X -2.5..2.26, Z -2.76..2.76. */
 export const LOUNGE = {
-  /** Lorong tunggal: pintu → belok barat → menyusuri depan sofa (X -1.3) hingga ujung chaise. */
-  lane: [{ x: 0, z: -2.35 }, { x: 0, z: -1.2 }, { x: -1.3, z: -1.2 }, { x: -1.3, z: 1.6 }] as Pt[],
+  /** Lorong tunggal: pintu → belok barat → menyusuri depan sofa hingga ujung chaise. */
+  lane: [{ x: 0, z: -2.35 }, { x: 0, z: -1.2 }, { x: -1.18, z: -1.2 }, { x: -1.18, z: 1.43 }] as Pt[],
   /**
    * Sofa sectional L (GLB `Office_Lounge_Sectional_Sofa`: origin = sudut belakang-kiri, X 0..2.60,
    * Z 0..1.80, hadap +Z, chaise di sisi -X). Diputar +90°: punggung menempel dinding barat, chaise
@@ -362,18 +362,18 @@ export const LOUNGE = {
    * chaise X -2.485..-0.685 × Z 1.832..2.745.
    */
   sofa: { originX: -2.485, originZ: 2.745, rotY: Math.PI / 2, width: 2.6, depth: 1.8, mainDepth: 0.9, armW: 0.14, chaiseW: 0.913, seatTop: 0.44, backTop: 0.78 },
-  /** Kursi yang bisa diduduki agen + titik berdiri sebelum duduk (di lorong X -1.3, bebas meja kopi). */
+  /** Titik berdiri bersama agen dan penjelajah, dengan ruang bebas untuk kapsul 50 cm. */
   seats: [
-    { spot: { x: -1.935, z: 0.672, rotY: Math.PI / 2 }, approach: { x: -1.3, z: 0.672 } },
-    { spot: { x: -1.935, z: 1.445, rotY: Math.PI / 2 }, approach: { x: -1.3, z: 1.445 } },
-    { spot: { x: -1.1, z: 2.03, rotY: Math.PI }, approach: { x: -1.1, z: 1.53 } },
+    { spot: { x: -1.935, z: 0.672, rotY: Math.PI / 2 }, approach: { x: -1.18, z: 0.672 } },
+    { spot: { x: -1.935, z: 1.445, rotY: Math.PI / 2 }, approach: { x: -1.18, z: 1.445 } },
+    { spot: { x: -1.1, z: 2.03, rotY: Math.PI }, approach: { x: -0.90, z: 1.43 } },
   ] as Array<{ spot: Spot; approach: Pt }>,
   /** Tinggi avatar saat duduk di sofa (dudukan 0,44 m). */
   sitY: 0.34,
-  /** Meja kopi 1,10 × 0,65 × 0,42 diputar 90° (sisi panjang sejajar sofa): X -1.0..-0.35, Z 0.25..1.35. */
-  coffeeTable: { x: -0.675, z: 0.8, rotY: Math.PI / 2, w: 1.1, d: 0.65, h: 0.42 },
+  /** Meja kopi diputar 90°, dengan sisi barat cukup jauh dari sofa untuk jalur penjelajah. */
+  coffeeTable: { x: -0.25, z: 0.8, rotY: Math.PI / 2, w: 1.1, d: 0.65, h: 0.42 },
   /** Lampu busur (kap di +Z lokal sejauh `reach`, rim 1,65 m), di-yaw agar kap menggantung di atas meja kopi. */
-  arcLamp: { baseX: -0.25, baseZ: 2.35, aimX: -0.675, aimZ: 0.8, reach: 1.2, rimY: 1.65 },
+  arcLamp: { baseX: -0.25, baseZ: 2.35, aimX: -0.25, aimZ: 0.8, reach: 1.2, rimY: 1.65 },
   /**
    * Areca palm (GLB `Office_Plant_Areca_Palm`: kanopi maks. Ø1,10, tinggi 1,70) di sudut barat laut.
    * Pusat 0,57 m dari muka dinding barat & kaca utara supaya kanopi r 0,55 tidak menembus dinding.

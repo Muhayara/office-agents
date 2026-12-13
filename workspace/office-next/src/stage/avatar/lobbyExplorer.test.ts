@@ -35,3 +35,42 @@ it('menempatkan rig profil di karpet, menggerakkan pemain dan beralih ke soket m
     vi.unstubAllGlobals();
   }
 });
+
+it('meredam perubahan jarak TPV saat menyusuri sudut dan tetap di depan dinding', () => {
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('document', { pointerLockElement: null });
+  const shared = createAvatarShared();
+  const collision = new FloorCollision();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 0.1), new THREE.MeshBasicMaterial());
+  wall.position.set(-1.5, 1, -1.2);
+  collision.bake(wall);
+  const player = spawnLobbyExplorer(DEFAULT_AVATAR, { x: -0.3, z: 0, rotY: 0 }, shared,
+    new EventTarget() as HTMLCanvasElement, collision);
+  const eye = new THREE.Vector3();
+  const distance = () => player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye));
+  try {
+    player.update(1 / 30, false, 1);
+    expect(distance()).toBeLessThan(1.16);
+    const crossCorner = (direction: number) => {
+      let previous = distance();
+      for (let i = 0; i < 40; i++) {
+        player.rig.group.position.x += direction * 0.03;
+        player.update(1 / 30, false, 1);
+        expect(Math.abs(distance() - previous)).toBeLessThan(0.28);
+        expect(collision.clear(player.camera.position.x, player.camera.position.z, 0.08)).toBe(true);
+        previous = distance();
+      }
+    };
+    crossCorner(1);
+    for (let i = 0; i < 15; i++) player.update(1 / 30, false, 1);
+    expect(distance()).toBeGreaterThan(2);
+    crossCorner(-1);
+    expect(distance()).toBeLessThan(1.16);
+  } finally {
+    player.dispose();
+    shared.dispose();
+    wall.geometry.dispose();
+    wall.material.dispose();
+    vi.unstubAllGlobals();
+  }
+});
