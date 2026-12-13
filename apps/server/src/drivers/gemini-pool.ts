@@ -250,7 +250,9 @@ export class GeminiKeyPool {
     }
     let healthyModels = 0;
     for (const m of this.models) {
-      if ((this.modelCooldownUntil.get(m) ?? 0) <= now) healthyModels += 1;
+      if ((this.modelCooldownUntil.get(m) ?? 0) > now) continue;
+      if (this.keys.some((_, i) => (this.keyCooldownUntil.get(i) ?? 0) <= now
+        && (this.pairUnavailableUntil.get(`${i}:${m}`) ?? 0) <= now)) healthyModels += 1;
     }
     return {
       totalKeys: this.keys.length,

@@ -170,6 +170,28 @@ describe('@office/world WorldSim (F2)', () => {
     expect(sim.debug.pantryState().queue).not.toContain('visitor:1');
   });
 
+  it('pengunjung dapat menyeduh dari jarak prompt di depan mesin kopi', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    const head = sim.spots.coffeeQueue[0]!;
+    const position = { x: head.x + 0.35, z: head.z - 0.85 };
+    expect(sim.interactVisitor('visitor:1', position, { kind: 'coffee' }).kind).toBe('queue');
+    run(sim, 0.1);
+    expect(sim.visitorActivity('visitor:1').kind).toBe('brewing');
+    run(sim, 2.5);
+    expect(sim.visitorActivity('visitor:1').kind).toBe('coffee');
+  });
+
+  it('kedua sisi bangku Garden berbagi satu reservasi', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
+    const seat = sim.spots.garden[1]!;
+    const rear = { x: seat.spot.x, z: seat.spot.z - 0.9 };
+    const action = { kind: 'sit', seat: 'garden:1' } as const;
+    expect(sim.interactVisitor('visitor:1', rear, action).kind).toBe('sitting');
+    expect(sim.interactVisitor('visitor:2', seat.approach, action).kind).toBe('unavailable');
+    sim.releaseVisitorActivity('visitor:1');
+    expect(sim.interactVisitor('visitor:2', seat.approach, action).kind).toBe('sitting');
+  });
+
   it('langkah pemain yang terlambat tidak dapat melewati agen di server', () => {
     const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
     const agent = sim.frame().agents.find(a => a.id === 'bima')!;

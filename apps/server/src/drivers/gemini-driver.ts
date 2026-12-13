@@ -47,6 +47,7 @@ interface GeminiFunctionDeclaration {
 }
 
 interface GeminiApiResponse {
+  promptFeedback?: { blockReason?: string };
   candidates?: Array<{
     content?: {
       role?: string;
@@ -132,7 +133,8 @@ export function toGeminiFunctionDeclarations(
 }
 
 export function parseGeminiResponse(data: GeminiApiResponse): ParsedGeminiCompletion {
-  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const candidateParts = data.candidates?.[0]?.content?.parts;
+  const parts = Array.isArray(candidateParts) ? candidateParts : [];
   const textChunks: string[] = [];
   const toolCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
 
@@ -215,7 +217,7 @@ export class GeminiDriver implements AgentDriver {
         status: 'degraded',
         baseUrl: this.apiBase,
         checkedAt,
-        detail: `Gemini API: ${activeKeys}/${totalKeys} key siap, semua ${totalModels} model sedang cooldown`,
+        detail: `Gemini API: ${activeKeys}/${totalKeys} key aktif, tidak ada pasangan key–model yang siap`,
       };
     }
 
@@ -489,7 +491,7 @@ export class GeminiDriver implements AgentDriver {
           break;
         }
 
-        // Error 4xx lain pada model ini -> turun ke model berikutnya
+        // Respons kosong atau error lain pada model ini -> turun ke model berikutnya
         break;
       }
     }
@@ -560,7 +562,10 @@ export class GeminiDriver implements AgentDriver {
 
     let parsedJson: GeminiApiResponse = {};
     try {
-      parsedJson = JSON.parse(raw) as GeminiApiResponse;
+      const decoded: unknown = JSON.parse(raw);
+      if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+        parsedJson = decoded as GeminiApiResponse;
+      }
     } catch {
       // biarkan objek kosong
     }
@@ -584,9 +589,13 @@ export class GeminiDriver implements AgentDriver {
       };
     }
 
-    return {
-      ok: true,
-      parsed: parseGeminiResponse(parsedJson),
-    };
+    const parsed = parseGeminiResponse(parsedJson);
+    if (parsed.text || parsed.toolCalls.length > 0) return { ok: true, parsed };
+
+    const reason = parsedJson.promptFeedback?.blockReason ?? parsedJson.candidates?.[0]?.finishReason;
+    const detail = typeof reason === 'string' && /^[A-Z_]{1,48}$/.test(reason)
+      ? ` (${reason})`
+      : '';
+    return { ok: false, status: res.status, message: `Respons Gemini tidak memiliki jawaban atau aksi${detail}`, retryAfter: null };
   }
 }

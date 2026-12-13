@@ -23,7 +23,7 @@ import {
   PANTRY, ROOM_MAIN, STUDIO, WALK_SPEED, WORKSHOP, type Pt, type Spot,
 } from './layout';
 import { pathLength, segLen, type BuildingNav, type NavPt } from './navigation';
-import { INTERACTION_RANGE, visitorSeats, type VisitorActivity, type VisitorInteraction, type VisitorSeat } from './visitorInteractions';
+import { COFFEE_SERVE_RANGE, INTERACTION_RANGE, visitorSeatAccess, visitorSeats, type VisitorActivity, type VisitorInteraction, type VisitorSeat } from './visitorInteractions';
 import { AVATAR_SEPARATION, visitorStepFraction } from './visitorCollision';
 import { createRng, type Rng } from './rng';
 import { boardroom, createFloor1Nav, deskSeat, floor1Spots, type ChairRig, type DeskSeat, type Floor1Spots } from './spots';
@@ -495,7 +495,7 @@ export class WorldSim {
     if (current.kind !== 'idle' && current.kind !== 'coffee') return current;
     if (action.kind === 'sit') {
       const seat = this.visitorSeatList.find(s => s.id === action.seat);
-      if (!seat || segLen(position, seat.approach) > INTERACTION_RANGE) return { kind: 'unavailable' };
+      if (!seat || segLen(position, visitorSeatAccess(seat, position).approach) > INTERACTION_RANGE) return { kind: 'unavailable' };
       const occupants = this.visitorOccupants(seat.kind);
       if (occupants[seat.index] !== null) return { kind: 'unavailable' };
       occupants[seat.index] = id;
@@ -516,7 +516,7 @@ export class WorldSim {
     if (!head) return;
     const visitor = this.visitorActivities.get(head);
     if (!visitor) return;
-    if (visitor.activity.kind === 'queue' && segLen(visitor.position, this.queueSpot(0)) <= 0.8) {
+    if (visitor.activity.kind === 'queue' && segLen(visitor.position, this.queueSpot(0)) <= COFFEE_SERVE_RANGE) {
       visitor.activity = { kind: 'brewing' };
       visitor.brewUntil = this.time + 2.4;
     } else if (visitor.activity.kind === 'brewing' && this.time >= visitor.brewUntil!) {

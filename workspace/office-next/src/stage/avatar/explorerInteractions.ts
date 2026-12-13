@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { INTERACTION_RANGE, type Floor1Spots, type Pt, type VisitorSeat } from '@office/world';
+import { COFFEE_SERVE_RANGE, INTERACTION_RANGE, visitorSeatAccess, type BuildingNav, type Floor1Spots, type Pt, type VisitorSeat } from '@office/world';
 import type { WorldFeed } from '../../state/worldFeed';
 import type { FloorCollision } from '../floorCollision';
 import type { spawnLobbyExplorer } from './lobbyExplorer';
 import { visitorGreeting } from '../officeDialogues';
 import { seatCalibAt } from './seats';
+import { planExplorerRoute } from './explorerRoute';
 
 export interface ExplorerScreen {
   label: string;
@@ -25,17 +26,20 @@ export class ExplorerInteractions {
   private screen: Action & { kind: 'screen' } | null = null;
   private coffee = false;
   private previousActivity = 'idle';
+  private queuePlace = 0;
   private feedbackUntil = 0;
   private feedback = '';
 
   constructor(private readonly seats: readonly VisitorSeat[], private readonly spots: Floor1Spots,
-    private readonly screens: readonly ExplorerScreen[], private readonly collision: FloorCollision) {}
+    private readonly screens: readonly ExplorerScreen[], private readonly collision: FloorCollision,
+    private readonly nav: BuildingNav) {}
 
   reset() {
     this.greeting = null;
     this.screen = null;
     this.coffee = false;
     this.previousActivity = 'idle';
+    this.queuePlace = 0;
     this.feedbackUntil = 0;
   }
 
@@ -47,6 +51,7 @@ export class ExplorerInteractions {
       this.feedback = 'Kursi atau antrean sedang tidak tersedia';
       this.feedbackUntil = time + 2;
     }
+    const joinedQueue = this.previousActivity !== 'queue';
     this.previousActivity = activity.kind;
     if (activity.kind === 'coffee' && !this.coffee) {
       this.coffee = true;
@@ -57,7 +62,10 @@ export class ExplorerInteractions {
     if (this.greeting && time >= this.greeting.until) this.greeting = null;
     if (activity.kind === 'sitting') {
       const seat = this.seats.find(s => s.id === activity.seat);
-      if (seat) player.seated(seat.spot, seatCalibAt(seat.kind, seat.spot.x, seat.spot.z, this.spots));
+      if (seat && !player.sitting) {
+        const { spot } = visitorSeatAccess(seat, position);
+        player.seated(spot, seatCalibAt(seat.kind, spot.x, spot.z, this.spots));
+      }
       if (pressed) feed?.interactVisitor({ kind: 'cancel' });
       return 'E · Berdiri';
     }
@@ -68,7 +76,16 @@ export class ExplorerInteractions {
       return 'Menyeduh kopi… · E Batal';
     }
     if (activity.kind === 'queue') {
-      if (pressed) feed?.interactVisitor({ kind: 'cancel' });
+      if (pressed) {
+        player.cancelRoute();
+        feed?.interactVisitor({ kind: 'cancel' });
+      } else if (activity.place === 1 && (joinedQueue || this.queuePlace > 1)) {
+        const machine = this.spots.coffeeQueue[0]!;
+        if (Math.hypot(machine.x - position.x, machine.z - position.z) > COFFEE_SERVE_RANGE) {
+          player.followRoute(planExplorerRoute(this.nav, this.collision, position, machine));
+        }
+      }
+      this.queuePlace = activity.place;
       return activity.place === 1 ? 'Giliranmu. Dekati mesin kopi · E Batal' : `Antrean kopi #${activity.place} · E Batal`;
     }
     if (this.screen) {
@@ -91,7 +108,10 @@ export class ExplorerInteractions {
     };
     const candidates: Action[] = [];
     for (const seat of this.seats) {
-      if (clearTo(seat.approach) && !agents.some(agent => Math.hypot(agent.position.x - seat.spot.x, agent.position.z - seat.spot.z) < 0.35)) candidates.push({ kind: 'seat', seat, label: 'Duduk', distance: range(seat.approach) });
+      const { approach } = visitorSeatAccess(seat, position);
+      if (clearTo(approach) && !agents.some(agent => Math.hypot(agent.position.x - seat.spot.x, agent.position.z - seat.spot.z) < 0.35)) {
+        candidates.push({ kind: 'seat', seat, label: 'Duduk', distance: range(approach) });
+      }
     }
     for (const slot of this.spots.coffeeQueue) {
       if (clearTo(slot)) candidates.push({ kind: 'coffee', label: 'Ambil kopi', distance: range(slot) });

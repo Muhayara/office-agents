@@ -2,6 +2,7 @@ import type { Pt, Spot } from './layout';
 import type { Floor1Spots } from './spots';
 
 export const INTERACTION_RANGE = 1.2;
+export const COFFEE_SERVE_RANGE = INTERACTION_RANGE;
 
 export interface VisitorSeat {
   id: string;
@@ -19,6 +20,15 @@ export function visitorSeats(spots: Floor1Spots): VisitorSeat[] {
   };
   return (Object.keys(groups) as VisitorSeat['kind'][]).flatMap(kind =>
     groups[kind].map((seat, index) => ({ ...seat, kind, index, id: `${kind}:${index}` })));
+}
+
+/** Bangku taman tanpa sandaran dapat diduduki dari kedua sisi. */
+export function visitorSeatAccess(seat: VisitorSeat, visitor: Pt): { approach: Pt; spot: Spot } {
+  if (seat.kind !== 'garden' || visitor.z >= seat.spot.z) return seat;
+  return {
+    approach: { x: seat.approach.x, z: 2 * seat.spot.z - seat.approach.z },
+    spot: { ...seat.spot, rotY: seat.spot.rotY + Math.PI },
+  };
 }
 
 export type VisitorInteraction =

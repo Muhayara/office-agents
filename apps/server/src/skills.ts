@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AgentRole, Lang } from '@office/shared';
 
 export const MAX_DIGEST_LINES = 120;
@@ -101,7 +102,7 @@ export function sanitizeAndCapDigest(raw: string): string {
 }
 
 export function loadSkillDigest(skillId: SkillId, repoRoot?: string): string {
-  const root = repoRoot ?? path.resolve(__dirname, '../../../..');
+  const root = repoRoot ?? fileURLToPath(new URL('../../../', import.meta.url));
   const vendorPath = findVendorDigestPath(root, skillId);
   if (vendorPath) {
     try {

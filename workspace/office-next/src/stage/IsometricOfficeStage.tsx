@@ -1335,7 +1335,7 @@ export function IsometricOfficeStage({
       { label: 'layar Boardroom', point: () => tvWorld, front: () => new THREE.Vector3(1, 0, 0) },
       explorerScreen('kios Lobi', lobby.group, 'Directory_Screen'),
       explorerScreen('totem Access Hub', accessHub.group, 'Access_Map_Overlay'),
-    ], collision);
+    ], collision, nav);
     let interactionHintShown = '';
     const showInteractionHint = (hint: string) => {
       if (hint === interactionHintShown) return;

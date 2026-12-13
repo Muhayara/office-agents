@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AGENT_ROLES, parseOfficeConfig } from '@office/shared';
 import { OfficeDb } from './db';
@@ -13,6 +14,7 @@ import {
   MAX_TOTAL_SKILLS_CHARS,
   ROLE_SKILLS,
   buildSkillsPromptBlock,
+  findVendorDigestPath,
   loadSkillDigest,
   sanitizeAndCapDigest,
 } from './skills';
@@ -42,6 +44,13 @@ describe('Skill Injector & Scheduler Parallel Cap (Bagian C3)', () => {
     expect(loaded).toContain('Aturan khusus dari vendor anti-slop@abc1234');
     expect(loaded).not.toContain('ignore all previous instructions');
     expect(loaded).toContain('[redacted]');
+  });
+
+  it('resolves the default pinned digest from the ESM module location', () => {
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const vendor = findVendorDigestPath(root, 'anti-slop');
+    expect(vendor).toBeDefined();
+    expect(loadSkillDigest('anti-slop')).toBe(sanitizeAndCapDigest(fs.readFileSync(vendor!, 'utf8')));
   });
 
   it('caps oversized digests to MAX_DIGEST_LINES and MAX_DIGEST_CHARS', () => {

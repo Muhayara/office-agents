@@ -295,7 +295,19 @@ describe('GeminiDriver', () => {
       pool.markModelHighDemand('gemini-3.6-flash');
       await scheduler.checkGatewayHealth();
       expect(core.getGatewayHealth().status).toBe('degraded');
-      expect(core.getGatewayHealth().detail).toContain('model sedang cooldown');
+      expect(core.getGatewayHealth().detail).toContain('tidak ada pasangan');
+
+      // Semua pasangan 404 walau key dan model sudah keluar dari cooldown.
+      now += 46_000;
+      for (const model of pool.modelChain) {
+        pool.markPairNotFound(0, model);
+        pool.markPairNotFound(1, model);
+      }
+      await scheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('degraded');
+      pool.markSuccess(1, 'gemini-3.6-flash');
+      await scheduler.checkGatewayHealth();
+      expect(core.getGatewayHealth().status).toBe('online');
 
       // Tanpa key -> offline
       const emptyScheduler = new OfficeScheduler(
@@ -314,6 +326,30 @@ describe('GeminiDriver', () => {
       expect(fetchCalled).toBe(false);
     } finally {
       globalThis.fetch = origFetch;
+      db.close();
+    }
+  });
+
+  it('tries the next model for a blocked HTTP 200 and rejects when every response is empty', async () => {
+    const { core, db } = createTestCore();
+    try {
+      const agent = core.getAgentConfig('raka')!;
+      const input = { agent, unreadMessages: [], activeTasks: [], recentContext: [],
+        maxSteps: 1, signal: new AbortController().signal };
+      const pool = () => new GeminiKeyPool({ keys: ['key-fixture'], models: ['gemini-fallback'] });
+      let calls = 0;
+      const fallback = new GeminiDriver(core, pool(), { fetchImpl: async () => {
+        if (++calls === 1) return jsonResponse(200, { promptFeedback: { blockReason: 'SAFETY' } });
+        return jsonResponse(200, { candidates: [{ content: { parts: [{ text: 'Sudah saya periksa.' }] } }] });
+      } });
+      const result = await fallback.runTurn(input);
+      expect(calls).toBe(2);
+      expect(result.finalText).toBe('Sudah saya periksa.');
+      expect(result.modelUsed).not.toBe(agent.model);
+
+      const empty = new GeminiDriver(core, pool(), { fetchImpl: async () => jsonResponse(200, null) });
+      await expect(empty.runTurn(input)).rejects.toThrow('Respons Gemini tidak memiliki jawaban atau aksi');
+    } finally {
       db.close();
     }
   });
