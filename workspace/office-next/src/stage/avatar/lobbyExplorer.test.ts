@@ -16,6 +16,7 @@ it('menempatkan rig profil di karpet, menggerakkan pemain dan beralih ke soket m
   const player = spawnLobbyExplorer(profile, spawn, shared, new EventTarget() as HTMLCanvasElement, new FloorCollision());
   try {
     player.update(0, false, 1);
+    expect(player.camera.fov).toBe(60);
     expect(player.rig.config).toBe(profile);
     expect(player.rig.group.position.toArray()).toEqual([spawn.x, 0, spawn.z]);
     expect(player.rig.group.scale.y).toBe(profile.height);
@@ -23,6 +24,7 @@ it('menempatkan rig profil di karpet, menggerakkan pemain dan beralih ke soket m
     expect(player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye))).toBeGreaterThan(1);
     keyboard.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }));
     player.update(0.1, true, 1);
+    expect(player.camera.fov).toBe(70);
     expect(player.rig.group.position.z).toBeCloseTo(spawn.z - 0.14);
     expect(player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye))).toBeLessThan(0.001);
     keyboard.dispatchEvent(new Event('blur'));
@@ -32,6 +34,39 @@ it('menempatkan rig profil di karpet, menggerakkan pemain dan beralih ke soket m
   } finally {
     player.dispose();
     shared.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('membuat hanya avatar pemain transparan pada jarak TPV di bawah 60 cm', () => {
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('document', { pointerLockElement: null });
+  const shared = createAvatarShared();
+  const collision = new FloorCollision();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 0.1), new THREE.MeshBasicMaterial());
+  wall.position.set(-1.5, 1, -0.43);
+  collision.bake(wall);
+  const player = spawnLobbyExplorer(DEFAULT_AVATAR, { x: -0.3, z: 0, rotY: 0 }, shared,
+    new EventTarget() as HTMLCanvasElement, collision);
+  const eye = new THREE.Vector3();
+  try {
+    player.update(1 / 30, false, 1);
+    expect(player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye))).toBeLessThan(0.6);
+    expect(player.rig.mesh.material).toMatchObject({ opacity: 0.5, transparent: true });
+    expect(shared.material).toMatchObject({ opacity: 1, transparent: false });
+
+    player.update(1 / 30, true, 1);
+    expect(player.rig.mesh.material).toBe(shared.material);
+
+    player.rig.group.position.x = 1;
+    player.update(1 / 30, false, 1);
+    expect(player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye))).toBeGreaterThan(0.6);
+    expect(player.rig.mesh.material).toBe(shared.material);
+  } finally {
+    player.dispose();
+    shared.dispose();
+    wall.geometry.dispose();
+    wall.material.dispose();
     vi.unstubAllGlobals();
   }
 });

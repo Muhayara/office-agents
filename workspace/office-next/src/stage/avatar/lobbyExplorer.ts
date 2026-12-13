@@ -7,12 +7,19 @@ import { poseWalk, poseStand, poseSit, armFK, approachAngle, type SitParams } fr
 
 const CAMERA_RADIUS = 0.08;
 const CAMERA_CLEARANCE = 0.65;
+const TPV_FOV = 60;
+const FPV_FOV = 70;
+const TPV_FADE_DISTANCE = 0.6;
 
 /** Pemain muncul di Lobi dan bergerak dalam grid lantai. */
 export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: AvatarShared, canvas: HTMLCanvasElement, collision: FloorCollision, onFloorTap?: (x: number, y: number) => void) {
   const rig = new AvatarRig(config, {}, shared);
   rig.group.position.set(spawn.x, 0, spawn.z);
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
+  const camera = new THREE.PerspectiveCamera(TPV_FOV, 1, 0.05, 60);
+  const nearMaterial = shared.material.clone();
+  nearMaterial.transparent = true;
+  nearMaterial.opacity = 0.5;
+  nearMaterial.depthWrite = false;
   const cup = new THREE.Mesh(shared.cupGeo, shared.cupMat);
   cup.position.y = 0.02;
   cup.visible = false;
@@ -249,8 +256,16 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
           camera.position.set(point.x, target.y + (screen.y - target.y) * 0.55, point.z);
         }
         camera.lookAt(screen);
-      } else camera.lookAt(seatView ? target : target.addScaledVector(forward, 0.8));
-      if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
+      }
+      const fade = !firstPerson && camera.position.distanceToSquared(target) < TPV_FADE_DISTANCE ** 2;
+      rig.mesh.material = fade ? nearMaterial : shared.material;
+      if (!screen) camera.lookAt(seatView ? target : target.addScaledVector(forward, 0.8));
+      const fov = firstPerson ? FPV_FOV : TPV_FOV;
+      if (camera.fov !== fov || camera.aspect !== aspect) {
+        camera.fov = fov;
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+      }
     },
     dispose() {
       if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -263,6 +278,7 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', clear);
       rig.dispose();
+      nearMaterial.dispose();
     },
   };
 }
