@@ -893,3 +893,17 @@ Uji Chromium WebGL dengan Intel UHD, viewport 800 × 514, dan 54 model termuat m
 | Terendah pada jendela satu detik penuh saat menyusuri 17 zona | 59 FPS | 52 FPS |
 
 Free Cam mencapai rata-rata 30 FPS saat diam dan 60 FPS saat bergerak di titik pembanding.
+
+### 10.22 F6 — Pemulihan rute Pantry, Server/IT, dan Access Hub
+
+Agen yang berpapasan dengan pengunjung di pintu Pantry mundur ke sisi bukaan dan melanjutkan jalan setelah pengunjung lewat. Perencana rute mengutamakan jarak tambahan 4,5 cm dari geometri padat agar belokan di rak Server/IT bisa dilewati. Saat koreksi posisi server menghambat gerak, penjelajah mengukur kemajuan menuju waypoint dan mencari titik untuk menyambung rute di depan agen. Tujuan yang sedang dipakai agen, seperti totem Access Hub, dapat dicapai dari titik terdekat yang bisa dijangkau dan memenuhi jarak antarpusat.
+
+Pada Chromium WebGL dengan Intel UHD dan 54 model termuat, delapan uji terarah lulus pada perintah jalan pertama. Kasusnya meliputi dua titik awal di Server/IT menuju Garden, berpapasan dengan agen di pintu Pantry, dan mendekati totem Access Hub saat dipakai Fajar. Penyisiran dengan rutinitas Sari, Bima, dan Fajar aktif mencapai 17 zona dan kembali ke Lobi di setiap mode, dengan 18 dari 18 segmen tuntas tanpa mengulang perintah. Boardroom sedang kosong dan Studio sedang OFF AIR. Penyisiran FPV diulang dari Lobi setelah browser uji sebelumnya tertutup sebelum selesai.
+
+| Sampel selama penyisiran | FPV | TPV |
+|---|---:|---:|
+| Jarak antarpusat pemain dan agen terdekat di browser | 50,03 cm | 50,00 cm |
+| Jarak antarpusat pemain dan agen terdekat pada tick server | 60,71 cm | 50,00 cm |
+| Sampel di dalam geometri padat | 0 | 0 |
+
+Seluruh 148 tes otomatis lulus. Pemeriksaan tipe dan build produksi Office Next juga lulus.

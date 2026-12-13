@@ -20,7 +20,7 @@ import {
 import {
   AGENT_3D_POSITIONS, BOARDROOM_SEATS, COLLABPODS, COMMONS, CORRIDOR_BUS, DOOR_MUTEX_GAP_S, FOCUSPODS, GARDEN, LOUNGE,
   MEETING_DEPART_GAP_S, MEETING_GATHER_TIMEOUT_S, MEETING_PRESENT_S, MEETING_SEAT_ASSIGNMENT, MEETING_SESSION_S,
-  PANTRY, ROOM_MAIN, STUDIO, WALK_SPEED, WORKSHOP, type Pt, type Spot,
+  PANTRY, ROOM_MAIN, ROOM_PANTRY, STUDIO, WALK_SPEED, WALL_THICKNESS, WORKSHOP, type Pt, type Spot,
 } from './layout';
 import { pathLength, segLen, type BuildingNav, type NavPt } from './navigation';
 import { COFFEE_SERVE_RANGE, INTERACTION_RANGE, visitorSeatAccess, visitorSeats, type VisitorActivity, type VisitorInteraction, type VisitorSeat } from './visitorInteractions';
@@ -134,6 +134,7 @@ interface SimAgent {
   gateSeg: number;
   doorwayYield?: {
     centerX: number;
+    wallZ: number;
     path: Pt[];
     index: number;
     returning: boolean;
@@ -422,8 +423,8 @@ export class WorldSim {
     return true;
   }
 
-  /** Kosongkan bukaan Ruang Kerja melalui sisi dinding tempat agen berada. */
-  private yieldAtWorkspaceDoor(agent: SimAgent, dt: number) {
+  /** Jalankan manuver yang sudah disiapkan, atau cari ruang tunggu di pintu Ruang Kerja. */
+  private yieldAtDoorway(agent: SimAgent, dt: number) {
     const wallZ = ROOM_MAIN.southWallZ;
     let yielding = agent.doorwayYield;
     if (!yielding) {
@@ -456,11 +457,11 @@ export class WorldSim {
         const pockets = [1.43, 2.05, 2.67].map(offset => ({ x: centerX + direction * offset, z: bend.z }));
         const pocket = pockets.find(point => [...this.agents.values()].every(other => {
           if (other === agent || !other.vis) return true;
-          const reserved = other.doorwayYield?.path[1] ?? other;
+          const reserved = other.doorwayYield?.path[1] ?? other.corridorYield?.pocket ?? other;
           return segLen(point, reserved) >= AVATAR_SEPARATION;
         }));
         if (!pocket) continue;
-        yielding = { centerX, path: [bend, pocket, bend, this.currentPos(agent)], index: 0, returning: false };
+        yielding = { centerX, wallZ, path: [bend, pocket, bend, this.currentPos(agent)], index: 0, returning: false };
         agent.doorwayYield = yielding;
         break;
       }
@@ -468,7 +469,7 @@ export class WorldSim {
     if (!yielding) return false;
 
     if (yielding.index === 2 && !yielding.returning) {
-      if (this.visitors.some(p => Math.abs(p.x - yielding.centerX) < 1.3 && Math.abs(p.z - wallZ) < 2.05)) {
+      if (this.visitors.some(p => Math.abs(p.x - yielding.centerX) < 1.3 && Math.abs(p.z - yielding.wallZ) < 2.05)) {
         agent.gateWait = true;
         return true;
       }
@@ -479,6 +480,28 @@ export class WorldSim {
       if (yielding.index === yielding.path.length) agent.doorwayYield = undefined;
     }
     return true;
+  }
+
+  /** Lorong depan Pantry memisahkan jalur antrean kopi dari pemain yang menyeberangi ambang. */
+  private preparePantryYield(agent: SimAgent, next: NavPt) {
+    if (agent.doorwayYield || agent.corridorYield) return;
+    const { origin, halfZ, northDoor } = ROOM_PANTRY;
+    const centerX = origin.x + (northDoor.xMin + northDoor.xMax) / 2;
+    const wallZ = origin.z - halfZ + WALL_THICKNESS / 2;
+    const dz = next.z - agent.z;
+    if (Math.abs(dz) < 0.05 || Math.abs(agent.x - centerX) > 0.62 || Math.abs(agent.z - wallZ) > 0.85) return;
+    const direction = Math.sign(dz);
+    const visitor = this.visitors.find(p => Math.abs(p.x - centerX) < 0.9
+      && (p.z - agent.z) * direction > 0 && segLen(agent, p) < 1.4);
+    if (!visitor) return;
+    const inside = direction < 0;
+    const z = wallZ + (inside ? 1.02 : -1.02);
+    const approach = { x: Math.max(centerX - 0.36, Math.min(centerX + 0.36, agent.x)), z };
+    const pocket = [0.89, -0.89].map(dx => ({ x: centerX + dx, z })).find(p =>
+      this.visitorFraction(approach, p) === 1 && [...this.agents.values()].every(other => other === agent || !other.vis
+        || segLen(p, other.doorwayYield?.path[1] ?? other.corridorYield?.pocket ?? other) >= AVATAR_SEPARATION));
+    if (!pocket) return;
+    agent.doorwayYield = { centerX, wallZ, path: [approach, pocket, approach, this.currentPos(agent)], index: 0, returning: false };
   }
 
   private moveForVisitorYield(agent: SimAgent, target: Pt, dt: number) {
@@ -1725,7 +1748,8 @@ export class WorldSim {
         const seg = a.walkPath[a.walkSeg];
         const next = a.walkPath[a.walkSeg + 1];
         if (!seg || !next) { this.handleArrival(agentId, a); break; }
-        if (this.yieldOnBus(a, next, dt) || this.yieldAtWorkspaceDoor(a, dt)) break;
+        this.preparePantryYield(a, next);
+        if (this.yieldOnBus(a, next, dt) || this.yieldAtDoorway(a, dt)) break;
         if (seg.gate && a.gateSeg !== a.walkSeg) {
           if (!this.passGate(agentId, seg.gate)) {
             const qi = Math.max(0, this.gateOf(seg.gate).waiting.indexOf(agentId));

@@ -41,6 +41,26 @@ it('menempatkan rig profil di karpet, menggerakkan pemain dan beralih ke soket m
   }
 });
 
+it('menghentikan rute yang terus dikoreksi ke tempat semula oleh server', () => {
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('document', { pointerLockElement: null });
+  const shared = createAvatarShared();
+  const player = spawnLobbyExplorer(DEFAULT_AVATAR, { x: 0, z: 0, rotY: 0 }, shared,
+    new EventTarget() as HTMLCanvasElement, new FloorCollision());
+  try {
+    player.followRoute([{ x: 1, z: 0 }]);
+    for (let i = 0; i < 30; i++) {
+      player.rig.group.position.x = 0;
+      player.update(0.1, true, 1);
+    }
+    expect(player.walkingToTap).toBe(false);
+  } finally {
+    player.dispose();
+    shared.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('membuat hanya avatar pemain transparan pada jarak TPV di bawah 60 cm', () => {
   vi.stubGlobal('window', new EventTarget());
   vi.stubGlobal('document', { pointerLockElement: null });

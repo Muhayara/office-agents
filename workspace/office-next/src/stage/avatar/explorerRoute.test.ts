@@ -2,9 +2,34 @@ import * as THREE from 'three';
 import { AVATAR_SEPARATION, visitorStepFraction, type BuildingNav } from '@office/world';
 import { describe, expect, it } from 'vitest';
 import { FloorCollision } from '../floorCollision';
-import { clearRouteSegment, detourExplorerRoute, planExplorerRoute } from './explorerRoute';
+import { clearRouteSegment, detourExplorerRoute, nearOccupiedExplorerGoal, planExplorerRoute } from './explorerRoute';
 
 describe('Ketuk lantai', () => {
+  it('memilih belokan dengan jarak bebas dari sudut rak', () => {
+    const rack = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 2), new THREE.MeshBasicMaterial());
+    rack.position.y = 0.9;
+    const grid = new FloorCollision([{ minX: -2, maxX: 2, minZ: -2, maxZ: 2 }]);
+    grid.bake(rack);
+    const start = { x: 0.65, z: -1.55 }, goal = { x: 0.65, z: 1.55 };
+    const narrow = [start, { x: 0.82, z: -1.3 }, { x: 0.82, z: 1.3 }, goal];
+    const nav: BuildingNav = { path: () => narrow, roomAt: () => 'server' };
+    expect(narrow.slice(1).every((p, i) => clearRouteSegment(grid, narrow[i]!, p))).toBe(true);
+    const path = planExplorerRoute(nav, grid, start, goal);
+    expect(path.at(-1)).toEqual(goal);
+    expect(path.every((p, i) => clearRouteSegment(grid, i ? path[i - 1]! : start, p, 0.295))).toBe(true);
+    rack.geometry.dispose();
+    rack.material.dispose();
+  });
+
+  it('menerima pendekatan ke titik yang sedang dipakai agen jika jalur ke titik itu terbuka', () => {
+    const grid = new FloorCollision();
+    const start = { x: 0, z: 0 }, goal = { x: 0, z: 0.6 };
+    grid.agents = [goal];
+    expect(nearOccupiedExplorerGoal(grid, start, goal)).toBe(true);
+    grid.restricted = [{ minX: -1, maxX: 1, minZ: 0.46, maxZ: 1 }];
+    expect(nearOccupiedExplorerGoal(grid, start, goal)).toBe(false);
+  });
+
   it('mencari jalan mengitari perabot dan menolak tujuan di ruang terkunci', () => {
     const room = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.8, 1.8), new THREE.MeshBasicMaterial());

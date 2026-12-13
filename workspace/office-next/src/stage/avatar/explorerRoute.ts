@@ -1,16 +1,23 @@
 import { AVATAR_RADIUS, AVATAR_SEPARATION, visitorStepFraction, type BuildingNav, type Pt } from '@office/world';
 import { FLOOR_GRID_BOUNDS, type FloorCollision } from '../floorCollision';
 
-export function clearRouteSegment(collision: FloorCollision, from: Pt, to: Pt) {
+export function clearRouteSegment(collision: FloorCollision, from: Pt, to: Pt, radius = AVATAR_RADIUS) {
   const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.05);
   let previous = from;
   for (let i = 1; i <= steps; i++) {
     const x = from.x + (to.x - from.x) * i / steps;
     const z = from.z + (to.z - from.z) * i / steps;
-    if (!collision.clearTerrain(x, z, AVATAR_RADIUS, previous)) return false;
+    if (!collision.clearTerrain(x, z, radius, previous)) return false;
     previous = { x, z };
   }
   return true;
+}
+
+/** Titik interaksi bersama masih bisa dicapai dari sisi agen yang sedang memakainya. */
+export function nearOccupiedExplorerGoal(collision: FloorCollision, from: Pt, goal: Pt) {
+  if (Math.hypot(goal.x - from.x, goal.z - from.z) > AVATAR_SEPARATION + 0.18) return false;
+  return collision.agents.some(agent => Math.hypot(goal.x - agent.x, goal.z - agent.z) < AVATAR_SEPARATION)
+    && clearRouteSegment(collision, from, goal);
 }
 
 /** Sambung kembali rute dari sisi agen yang menghalangi, tanpa mencari ulang seluruh lantai. */
@@ -25,6 +32,11 @@ export function detourExplorerRoute(collision: FloorCollision, from: Pt, route: 
 
   const clear = (a: Pt, b: Pt) => agents.every(agent => visitorStepFraction(a, b, agent, separation) === 1)
     && clearRouteSegment(collision, a, b);
+  const dx = first.x - from.x, dz = first.z - from.z;
+  const firstLength = Math.hypot(dx, dz);
+  const blockerAlong = ((blocker.x - from.x) * dx + (blocker.z - from.z) * dz) / firstLength;
+  // Kembali ke rute di depan penghalang supaya penjelajah tidak mengulang tikungan yang sama.
+  const minimumProgress = Math.max(0, Math.min(firstLength, blockerAlong)) + 0.55;
   const nodes: Array<{ point: Pt; remaining?: Pt[] }> = [{ point: from }];
   for (let i = 0; i < 8; i++) {
     const angle = i * Math.PI / 4;
@@ -40,7 +52,8 @@ export function detourExplorerRoute(collision: FloorCollision, from: Pt, route: 
     for (let j = 1; j <= samples; j++) {
       const t = (j / samples) * (limit / length);
       const point = { x: start.x + (end.x - start.x) * t, z: start.z + (end.z - start.z) * t };
-      if (Math.hypot(point.x - blocker.x, point.z - blocker.z) < 0.66 || !collision.clearTerrain(point.x, point.z)
+      if (2.8 - budget + t * length < minimumProgress || Math.hypot(point.x - blocker.x, point.z - blocker.z) < 0.66
+        || !collision.clearTerrain(point.x, point.z)
         || agents.some(agent => Math.hypot(point.x - agent.x, point.z - agent.z) < separation)) continue;
       nodes.push({ point, remaining: route.slice(t === 1 ? i + 1 : i) });
     }
@@ -70,9 +83,20 @@ export function detourExplorerRoute(collision: FloorCollision, from: Pt, route: 
 /** Gunakan graf ruangan, lalu cari jalur di grid jika titik rute agen terhalang perabot. */
 export function planExplorerRoute(nav: BuildingNav, collision: FloorCollision, from: Pt, goal: Pt): Pt[] {
   if (!collision.clearTerrain(goal.x, goal.z)) return [];
-  if (clearRouteSegment(collision, from, goal)) return [goal];
+  // Sisakan ruang untuk belokan dan langkah X/Z di sisi rak, kusen, atau perabot.
+  const padded = AVATAR_RADIUS + 0.045;
+  if (collision.clearTerrain(from.x, from.z, padded) && collision.clearTerrain(goal.x, goal.z, padded)) {
+    const path = searchRoute(nav, collision, from, goal, padded);
+    if (path.length) return path;
+  }
+  return searchRoute(nav, collision, from, goal, AVATAR_RADIUS);
+}
+
+function searchRoute(nav: BuildingNav, collision: FloorCollision, from: Pt, goal: Pt, radius: number): Pt[] {
+  const clear = (a: Pt, b: Pt) => clearRouteSegment(collision, a, b, radius);
+  if (clear(from, goal)) return [goal];
   const route = nav.path(from, goal);
-  if (route.slice(1).every((point, i) => clearRouteSegment(collision, route[i]!, point))) return route.slice(1);
+  if (route.length > 1 && route.slice(1).every((point, i) => clear(route[i]!, point))) return route.slice(1);
 
   const step = 0.15;
   const bounds = FLOOR_GRID_BOUNDS;
@@ -88,7 +112,7 @@ export function planExplorerRoute(nav: BuildingNav, collision: FloorCollision, f
   for (let cursor = 0; cursor < queue.length; cursor++) {
     const i = queue[cursor]!;
     const pos = at(i);
-    if (Math.hypot(goal.x - pos.x, goal.z - pos.z) <= step * 1.5 && clearRouteSegment(collision, pos, goal)) {
+    if (Math.hypot(goal.x - pos.x, goal.z - pos.z) <= step * 1.5 && clear(pos, goal)) {
       const path = [goal];
       for (let k = i; k !== start; k = previous[k]!) path.push(at(k));
       path.reverse();
@@ -97,7 +121,7 @@ export function planExplorerRoute(nav: BuildingNav, collision: FloorCollision, f
       let anchor = from;
       for (let j = 0; j < path.length; j++) {
         const point = path[j]!;
-        if (j === path.length - 1 || !clearRouteSegment(collision, anchor, path[j + 1]!)) {
+        if (j === path.length - 1 || !clear(anchor, path[j + 1]!)) {
           compact.push(point);
           anchor = point;
         }
@@ -112,8 +136,8 @@ export function planExplorerRoute(nav: BuildingNav, collision: FloorCollision, f
     for (const next of neighbors) {
       if (next < 0 || next >= previous.length || previous[next] !== -1 || visited[next]) continue;
       const point = at(next);
-      if (!collision.clearTerrain(point.x, point.z)) { visited[next] = 1; continue; }
-      if (!clearRouteSegment(collision, pos, point)) continue;
+      if (!collision.clearTerrain(point.x, point.z, radius)) { visited[next] = 1; continue; }
+      if (!clear(pos, point)) continue;
       previous[next] = i;
       queue.push(next);
     }
