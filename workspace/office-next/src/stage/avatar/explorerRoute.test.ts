@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { BuildingNav } from '@office/world';
+import { AVATAR_SEPARATION, visitorStepFraction, type BuildingNav } from '@office/world';
 import { describe, expect, it } from 'vitest';
 import { FloorCollision } from '../floorCollision';
-import { clearRouteSegment, planExplorerRoute } from './explorerRoute';
+import { clearRouteSegment, detourExplorerRoute, planExplorerRoute } from './explorerRoute';
 
 describe('Ketuk lantai', () => {
   it('mencari jalan mengitari perabot dan menolak tujuan di ruang terkunci', () => {
@@ -21,4 +21,23 @@ describe('Ketuk lantai', () => {
     grid.restricted = [{ minX: 0.5, maxX: 2, minZ: -2, maxZ: 2 }];
     expect(planExplorerRoute(nav, grid, start, goal)).toEqual([]);
   });
+});
+
+it('menyambungkan rute melalui sisi agen yang menghalangi tikungan Jalan Utama', () => {
+  const collision = new FloorCollision([{ minX: 10, maxX: 24, minZ: 5, maxZ: 7.4 }]);
+  const visitor = { x: 16, z: 6.7076 };
+  const agent = { x: 16, z: 6.1975 };
+  const goal = { x: 20, z: 6.2 };
+  const route = [{ x: 16, z: 6.2 }, goal];
+  collision.agents = [agent];
+
+  const detour = detourExplorerRoute(collision, visitor, route);
+  expect(detour?.at(-1)).toEqual(goal);
+  expect(detour).toBeDefined();
+  expect(detour).not.toBeNull();
+  for (const [i, point] of detour!.entries()) {
+    const previous = i === 0 ? visitor : detour![i - 1]!;
+    expect(visitorStepFraction(previous, point, agent, AVATAR_SEPARATION)).toBe(1);
+    expect(clearRouteSegment(collision, previous, point)).toBe(true);
+  }
 });

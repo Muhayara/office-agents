@@ -142,6 +142,31 @@ describe('@office/world WorldSim (F2)', () => {
     expect(Math.hypot(bima().x - waiting.x, bima().z - waiting.z)).toBeGreaterThan(1);
   });
 
+  it('Bima memberi jalan kepada pengunjung yang pulang lewat tengah Jalan Utama', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 17, live: true });
+    for (const agent of AGENTS) sim.setStatus(agent.id, 'working');
+    sim.step(0.05);
+    sim.setStatus('bima', 'idle');
+    expect(sim.debug.lounge('bima')).toBe(true);
+    const bima = () => sim.frame().agents.find(agent => agent.id === 'bima')!;
+    let visitor = { x: 4.19, z: 6.2 };
+    sim.setVisitors([visitor]);
+    run(sim, 9, 0.05, () => {
+      expect(Math.hypot(bima().x - visitor.x, bima().z - visitor.z)).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    });
+    expect(bima().gateWait).toBe(true);
+    expect(Math.abs(bima().z - visitor.z)).toBeGreaterThan(0.6);
+
+    run(sim, 5, 0.05, () => {
+      visitor = sim.acceptVisitor(visitor, { x: Math.max(1.5, visitor.x - 0.1), z: 6.2 })!;
+      sim.setVisitors([visitor]);
+      expect(Math.hypot(bima().x - visitor.x, bima().z - visitor.z)).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    });
+    expect(visitor).toEqual({ x: 1.5, z: 6.2 });
+    expect(bima().gateWait).toBe(false);
+    expect(bima().x).toBeGreaterThan(8);
+  });
+
   it('kursi pengunjung memakai okupansi yang sama dan tersedia lagi setelah dilepas', () => {
     const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
     const approach = sim.spots.sofa[0]!.approach;

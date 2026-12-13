@@ -864,3 +864,32 @@ Tombol **Audio kantor** mengaktifkan Web Audio setelah interaksi pengguna. Slide
 Suara pintu, lift, pembaca kartu, dan bel rapat dipicu perubahan keadaan. Langkah memakai jarak berjalan avatar dan jenis lantai. Ketikan, mesin espresso, air mancur Garden, dan dengung Server/IT berjalan selama kondisi masing-masing terpenuhi. Kamera ikhtisar hanya memutar bel rapat dan notifikasi persetujuan CEO.
 
 Uji Chromium WebGL dengan server mock memeriksa langkah Lobi dan Garden, desis pintu, bip izin, espresso, denting lift, ambience Garden dan Server/IT, serta ketikan dan ambience saat memakai Mata Agen. Pada sumber air mancur yang sama, cutoff terukur 9.500 Hz dari sisi Garden dan 650 Hz dari balik dinding Server/IT. Pengujian juga memeriksa muat-saat-diaktifkan, slider, mute, dan bel rapat dalam mode ikhtisar.
+
+### 10.20 F6 — Uji akhir rute dan FPS Hemat (13 Desember 2026)
+
+Commit `aba0eb1` diverifikasi pada `main` GitHub. Uji memakai satu WorldDirector lokal dengan driver mock, sesi CEO, Chromium WebGL berakselerasi Intel UHD (TGL GT2), viewport 800 × 514, dan 54/54 model. Audio mengikuti bawaan mute. Rutinitas Sari, Bima, dan Fajar bergerak selama penyisiran. Boardroom diuji saat kosong dan Studio saat tidak bersiaran.
+
+Kedua mode mencapai 17 zona, termasuk Manajer, Server/IT, Lounge dan kedua lapis utara. Probe dinding Ruang Kerja dan furnitur Pantry tertahan di kedua kamera. Tidak tercatat sampel avatar berjalan di dalam geometri padat. Jarak minimum pemain–agen pada tick server 50,00 cm di TPV dan 51,00 cm di FPV. FPV juga berhasil kembali ke Lobi.
+
+TPV perlu mengulang rute saat keluar dari Server/IT menuju Garden dan saat berpapasan dengan Fajar di Access Hub. Pada rute pulang ke Lobi, TPV dan Bima tertahan berhadapan di Jalan Utama sekitar X 4,19 / Z 6,20. Ketiga percobaan rute otomatis berhenti di titik yang sama pada jarak 50 cm. Kriteria seluruh rute tanpa tersangkut masih terbuka.
+
+| Skenario Hemat | FPV | TPV | Free Cam |
+|---|---:|---:|---:|
+| Diam di Lobi dan Ruang Kerja, rerata lima detik setelah stabil | 30,0 | 30,0 | 30,0 |
+| Bergerak bolak-balik di Jalan Utama, rerata lima detik setelah stabil | 30,0 | 30,0 | 60,0 |
+
+Free Cam dimulai dari posisi dan arah kamera penjelajah dengan lensa yang disamakan. Saat bergerak, pengujian memakai input maju dan mundur pada koridor yang sama. Dua jendela satu detik saat diam mencatat 29 frame, masing-masing pada FPV di Lobi dan TPV di Ruang Kerja. Minimum ketat 30 FPS per detik belum terkonfirmasi. Target render Free Cam naik ke 60 saat bergerak, sedangkan kondisi aktif di `targetFps()` belum memasukkan gerakan penjelajah. Percobaan awal yang dibatasi lingkungan browser sekitar satu frame per detik dikeluarkan dari pengukuran.
+
+### 10.21 F6 — Memberi jalan di Jalan Utama dan jadwal render Penjelajah
+
+Agen yang berhadapan dengan pemain di sepanjang Jalan Utama menepi, menunggu pemain lewat, lalu kembali ke jalur awal. Jika agen menutup waypoint dari samping, Penjelajah bisa mencari jalur pendek yang bebas dan menyambung kembali ke rute otomatis. Kamera memakai target 60 FPS untuk input gerak, rute otomatis, atau menoleh. Mode Hemat menargetkan 33 FPS saat Penjelajah diam untuk menjaga margin terhadap ambang 30 FPS.
+
+Uji Chromium WebGL dengan Intel UHD, viewport 800 × 514, dan 54 model termuat mengulang kasus Bima dari titik X 4,19 / Z 6,20. Bima menepi dan lanjut berjalan setelah pemain mencapai Lobi. Jarak terdekat saat pemain melintas adalah 78 cm. Pada penyisiran dengan WorldDirector dan rutinitas Sari, Bima, serta Fajar aktif, FPV dan TPV mencapai semua 17 zona dan kembali ke Lobi. Jarak minimum pada tick server 50 cm di kedua mode, tanpa sampel berjalan di dalam geometri padat. Rute masuk Pantry (TPV) dan keluar Server/IT menuju Garden (FPV dan TPV) berhasil setelah diulang.
+
+| Pengukuran mode Hemat | FPV | TPV |
+|---|---:|---:|
+| Diam di Lobi dan Ruang Kerja, rentang jendela satu detik setelah stabil | 30–33 FPS | 33 FPS |
+| Bergerak di Jalan Utama, rerata setelah stabil | 60 FPS | 60 FPS |
+| Terendah pada jendela satu detik penuh saat menyusuri 17 zona | 59 FPS | 52 FPS |
+
+Free Cam mencapai rata-rata 30 FPS saat diam dan 60 FPS saat bergerak di titik pembanding.

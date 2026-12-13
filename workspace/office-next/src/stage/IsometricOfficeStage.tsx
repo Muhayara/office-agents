@@ -1755,9 +1755,12 @@ export function IsometricOfficeStage({
      * Kebijakan FPS (rencana §5): kamera bergerak = activeFps, diam = idleFps. Mode mata (Hemat): agen duduk
      * diam = 30, berjalan / lirik / transisi = 60; turun ke 45 bila frame berat > 3 dtk.
      */
-    const targetFps = (spec: (typeof QUALITY)[GraphicsQuality]) => {
-      const moving = cam.isActive(ACTIVE_HOLD_MS) || (eye.active && eye.isMoving());
-      let fps: number = moving ? spec.activeFps : spec.idleFps;
+    const targetFps = (spec: (typeof QUALITY)[GraphicsQuality], now = performance.now()) => {
+      const moving = cam.isActive(ACTIVE_HOLD_MS) || (eye.active && eye.isMoving())
+        || player?.isActive(now, ACTIVE_HOLD_MS);
+      // Sisakan margin satu jendela pengukuran saat frame mendekati ambang 30 FPS.
+      const idleFps = player ? Math.max(33, spec.idleFps) : spec.idleFps;
+      let fps: number = moving ? spec.activeFps : idleFps;
       if (eye.active && fps > 45 && eyeSlowS >= 3) fps = 45;
       return fps;
     };
@@ -1780,7 +1783,7 @@ export function IsometricOfficeStage({
         }
       }
       const spec = QUALITY[quality];
-      const interval = 1000 / (studioOpen ? 30 : targetFps(spec));
+      const interval = 1000 / (studioOpen ? 30 : targetFps(spec, now));
       if (now < nextFrameAt - 2) return;
       nextFrameAt = now - nextFrameAt > interval ? now + interval : nextFrameAt + interval;
       const t0 = performance.now();
@@ -2059,7 +2062,7 @@ export function IsometricOfficeStage({
             quality,
             fps: frameTimes.length,
             /** Target FPS saat ini (Adaptive FPS: kamera aktif = 60, diam di Hemat = 30). */
-            targetFps: cam.isActive(ACTIVE_HOLD_MS) ? QUALITY[quality].activeFps : QUALITY[quality].idleFps,
+            targetFps: studioRef.current ? 30 : targetFps(QUALITY[quality]),
             frameMs: +frameMsAvg.toFixed(2),
             calls: info.render.calls,
             triangles: info.render.triangles,

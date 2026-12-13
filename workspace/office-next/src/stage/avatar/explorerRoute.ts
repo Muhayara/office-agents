@@ -1,4 +1,4 @@
-import { AVATAR_RADIUS, type BuildingNav, type Pt } from '@office/world';
+import { AVATAR_RADIUS, AVATAR_SEPARATION, visitorStepFraction, type BuildingNav, type Pt } from '@office/world';
 import { FLOOR_GRID_BOUNDS, type FloorCollision } from '../floorCollision';
 
 export function clearRouteSegment(collision: FloorCollision, from: Pt, to: Pt) {
@@ -11,6 +11,60 @@ export function clearRouteSegment(collision: FloorCollision, from: Pt, to: Pt) {
     previous = { x, z };
   }
   return true;
+}
+
+/** Sambung kembali rute dari sisi agen yang menghalangi, tanpa mencari ulang seluruh lantai. */
+export function detourExplorerRoute(collision: FloorCollision, from: Pt, route: readonly Pt[]): Pt[] | null {
+  const first = route[0];
+  if (!first) return null;
+  const separation = AVATAR_SEPARATION + 0.02;
+  const agents = collision.agents.filter(agent => Math.hypot(agent.x - from.x, agent.z - from.z) < 4);
+  const blocker = agents.find(agent => Math.hypot(agent.x - from.x, agent.z - from.z) < 1.15
+    && visitorStepFraction(from, first, agent, separation) < 1);
+  if (!blocker) return null;
+
+  const clear = (a: Pt, b: Pt) => agents.every(agent => visitorStepFraction(a, b, agent, separation) === 1)
+    && clearRouteSegment(collision, a, b);
+  const nodes: Array<{ point: Pt; remaining?: Pt[] }> = [{ point: from }];
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4;
+    const point = { x: blocker.x + Math.cos(angle) * 0.72, z: blocker.z + Math.sin(angle) * 0.72 };
+    if (collision.clearTerrain(point.x, point.z)) nodes.push({ point });
+  }
+  let start = from, budget = 2.8;
+  for (let i = 0; i < route.length && budget > 0; i++) {
+    const end = route[i]!;
+    const length = Math.hypot(end.x - start.x, end.z - start.z);
+    const limit = Math.min(length, budget);
+    const samples = Math.ceil(limit / 0.25);
+    for (let j = 1; j <= samples; j++) {
+      const t = (j / samples) * (limit / length);
+      const point = { x: start.x + (end.x - start.x) * t, z: start.z + (end.z - start.z) * t };
+      if (Math.hypot(point.x - blocker.x, point.z - blocker.z) < 0.66 || !collision.clearTerrain(point.x, point.z)
+        || agents.some(agent => Math.hypot(point.x - agent.x, point.z - agent.z) < separation)) continue;
+      nodes.push({ point, remaining: route.slice(t === 1 ? i + 1 : i) });
+    }
+    budget -= length;
+    start = end;
+  }
+
+  const previous = new Map<number, number>([[0, -1]]);
+  const queue = [0];
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const index = queue[cursor]!;
+    const node = nodes[index]!;
+    if (node.remaining) {
+      const path: Pt[] = [];
+      for (let i = index; i !== 0; i = previous.get(i)!) path.push(nodes[i]!.point);
+      return [...path.reverse(), ...node.remaining];
+    }
+    for (let i = 1; i < nodes.length; i++) {
+      if (previous.has(i) || !clear(node.point, nodes[i]!.point)) continue;
+      previous.set(i, index);
+      queue.push(i);
+    }
+  }
+  return null;
 }
 
 /** Gunakan graf ruangan, lalu cari jalur di grid jika titik rute agen terhalang perabot. */

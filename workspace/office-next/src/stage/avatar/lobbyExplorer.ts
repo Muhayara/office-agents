@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AvatarConfig } from '@office/shared';
 import type { FloorCollision } from '../floorCollision';
 import { type Pt, type Spot } from '../layout';
+import { detourExplorerRoute } from './explorerRoute';
 import { AvatarRig, type AvatarShared } from './rig';
 import { poseWalk, poseStand, poseSit, armFK, approachAngle, type SitParams } from './poses';
 
@@ -41,8 +42,11 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
   let touch: { id: number; look: boolean; x: number; y: number; travel: number } | null = null;
   let stickX = 0, stickY = 0, blockedFor = 0;
   let route: Pt[] = [];
-  const cancelRoute = () => { route = []; blockedFor = 0; };
+  let triedDetour = false;
+  let lastActiveAt = -Infinity;
+  const cancelRoute = () => { route = []; blockedFor = 0; triedDetour = false; };
   const turn = (dx: number, dy: number) => {
+    if (dx || dy) lastActiveAt = performance.now();
     yaw -= dx * 0.004;
     pitch = THREE.MathUtils.clamp(pitch - dy * 0.004, -1.15, 1.15);
   };
@@ -104,9 +108,13 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
       if (x || y) cancelRoute();
     },
     pressInteraction() { interactionPressed = true; cancelRoute(); },
-    followRoute(path: Pt[]) { route = path; blockedFor = 0; },
+    followRoute(path: Pt[]) { cancelRoute(); route = path; },
     cancelRoute,
     get walkingToTap() { return route.length > 0; },
+    isActive(now: number, holdMs: number) {
+      return route.length > 0 || stickX !== 0 || stickY !== 0
+        || ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key)) || now - lastActiveAt < holdMs;
+    },
     takeInteraction() {
       const pressed = interactionPressed;
       interactionPressed = false;
@@ -154,7 +162,16 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
             const fraction = Math.min(1, step / distance);
             if (!touch) yaw = approachAngle(yaw, Math.atan2(dx, dz), dt * 8);
             collision.move(pos, dx * fraction, dz * fraction);
-            blockedFor = Math.hypot(pos.x - oldX, pos.z - oldZ) > 0.002 ? 0 : blockedFor + dt;
+            if (Math.hypot(pos.x - oldX, pos.z - oldZ) > 0.002) {
+              blockedFor = 0;
+              triedDetour = false;
+            } else {
+              blockedFor += dt;
+              if (blockedFor > 0.55 && !triedDetour) {
+                triedDetour = true;
+                route = detourExplorerRoute(collision, pos, route) ?? route;
+              }
+            }
             if (blockedFor > 2.5) cancelRoute();
           }
         } else {
@@ -162,6 +179,7 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
         }
       } else cancelRoute();
       const distance = Math.hypot(pos.x-oldX,pos.z-oldZ);
+      if (distance > 0.001) lastActiveAt = performance.now();
       if (brewing) yaw = approachAngle(yaw, -Math.PI / 2, dt * 9);
       rig.group.rotation.y = yaw;
       rig.resetPose();

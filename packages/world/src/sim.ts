@@ -18,7 +18,7 @@ import {
   WORKSHOP_GOING, WORKSHOP_TALK, WORKSHOP_TOPICS,
 } from './dialogues';
 import {
-  AGENT_3D_POSITIONS, BOARDROOM_SEATS, COLLABPODS, COMMONS, DOOR_MUTEX_GAP_S, FOCUSPODS, GARDEN, LOUNGE,
+  AGENT_3D_POSITIONS, BOARDROOM_SEATS, COLLABPODS, COMMONS, CORRIDOR_BUS, DOOR_MUTEX_GAP_S, FOCUSPODS, GARDEN, LOUNGE,
   MEETING_DEPART_GAP_S, MEETING_GATHER_TIMEOUT_S, MEETING_PRESENT_S, MEETING_SEAT_ASSIGNMENT, MEETING_SESSION_S,
   PANTRY, ROOM_MAIN, STUDIO, WALK_SPEED, WORKSHOP, type Pt, type Spot,
 } from './layout';
@@ -138,6 +138,7 @@ interface SimAgent {
     index: number;
     returning: boolean;
   };
+  corridorYield?: { origin: Pt; pocket: Pt; direction: number; phase: 'aside' | 'wait' | 'return' };
   hasCup: boolean;
   hasDoc: boolean;
   bubbleText: string | null;
@@ -376,6 +377,51 @@ export class WorldSim {
     return { x: from.x + (target.x - from.x) * fraction, z: from.z + (target.z - from.z) * fraction };
   }
 
+  /** Beri jalan untuk pengunjung yang datang berhadapan di jalur memanjang Jalan Utama. */
+  private yieldOnBus(agent: SimAgent, next: NavPt, dt: number) {
+    const bus = CORRIDOR_BUS;
+    let yielding = agent.corridorYield;
+    if (!yielding) {
+      const dx = next.x - agent.x;
+      if (agent.doorwayYield || Math.abs(agent.x - bus.origin.x) >= bus.halfLength - 0.4
+        || Math.abs(agent.z - bus.origin.z) > 0.4 || Math.abs(next.z - agent.z) > 0.2 || Math.abs(dx) < 0.05) return false;
+      const direction = Math.sign(dx);
+      const visitor = this.visitors.find(p => {
+        const ahead = (p.x - agent.x) * direction;
+        return ahead > 0 && ahead < 1.65 && Math.abs(p.z - agent.z) < 0.35;
+      });
+      if (!visitor) return false;
+
+      const side = visitor.z > bus.origin.z ? -1 : 1;
+      const pocket = [side, -side].map(side => ({ x: agent.x, z: bus.origin.z + side * 0.78 })).find(point =>
+        this.visitors.every(p => segLen(point, p) >= AVATAR_SEPARATION && visitorStepFraction(agent, point, p) === 1)
+        && [...this.agents.values()].every(other => other === agent || !other.vis
+          || segLen(point, other.corridorYield?.pocket ?? other.doorwayYield?.path[1] ?? other) >= AVATAR_SEPARATION));
+      if (!pocket) return false;
+      yielding = { origin: this.currentPos(agent), pocket, direction, phase: 'aside' };
+      agent.corridorYield = yielding;
+    }
+
+    if (yielding.phase === 'wait') {
+      const { origin, direction } = yielding;
+      if (this.visitors.some(p => {
+        const ahead = (p.x - origin.x) * direction;
+        return ahead > -0.7 && ahead < 1.8 && Math.abs(p.z - origin.z) < 0.65;
+      })) {
+        agent.gateWait = true;
+        return true;
+      }
+      yielding.phase = 'return';
+    }
+
+    const target = yielding.phase === 'aside' ? yielding.pocket : yielding.origin;
+    if (this.moveForVisitorYield(agent, target, dt)) {
+      if (yielding.phase === 'aside') yielding.phase = 'wait';
+      else agent.corridorYield = undefined;
+    }
+    return true;
+  }
+
   /** Kosongkan bukaan Ruang Kerja melalui sisi dinding tempat agen berada. */
   private yieldAtWorkspaceDoor(agent: SimAgent, dt: number) {
     const wallZ = ROOM_MAIN.southWallZ;
@@ -384,9 +430,13 @@ export class WorldSim {
       for (const span of ROOM_MAIN.southDoors) {
         const centerX = (span.xMin + span.xMax) / 2;
         if (Math.abs(agent.x - centerX) > 0.55 || Math.abs(agent.z - wallZ) > 1.6) continue;
-        const visitor = this.visitors.find(p =>
-          Math.abs(p.x - centerX) < 1.0 && Math.abs(p.z - wallZ) < 1.9
-          && segLen(agent, p) < 1.65);
+        const visitor = this.visitors.find(p => {
+          const offset = Math.abs(p.x - centerX);
+          // Pengunjung yang menyusuri tengah Jalan Utama diberi ruang di lorong
+          // saat agen sudah berjalan sejajar, tanpa menutup arah datangnya.
+          const alongBus = Math.abs(p.z - CORRIDOR_BUS.origin.z) < 0.35 && offset > 0.55;
+          return !alongBus && offset < 1.0 && Math.abs(p.z - wallZ) < 1.9 && segLen(agent, p) < 1.65;
+        });
         if (!visitor) continue;
 
         // Mundur melalui bukaan bila sudah berada di ambang. Geser hanya setelah
@@ -424,7 +474,14 @@ export class WorldSim {
       }
       yielding.returning = true;
     }
-    const target = yielding.path[yielding.index]!;
+    if (this.moveForVisitorYield(agent, yielding.path[yielding.index]!, dt)) {
+      yielding.index++;
+      if (yielding.index === yielding.path.length) agent.doorwayYield = undefined;
+    }
+    return true;
+  }
+
+  private moveForVisitorYield(agent: SimAgent, target: Pt, dt: number) {
     const distance = segLen(agent, target);
     const step = distance === 0 ? 1 : Math.min(1, WALK_SPEED * dt / distance);
     const point = { x: agent.x + (target.x - agent.x) * step, z: agent.z + (target.z - agent.z) * step };
@@ -433,11 +490,7 @@ export class WorldSim {
     agent.x += (point.x - agent.x) * allowed;
     agent.z += (point.z - agent.z) * allowed;
     agent.gateWait = allowed === 0;
-    if (step === 1 && allowed === 1) {
-      yielding.index++;
-      if (yielding.index === yielding.path.length) agent.doorwayYield = undefined;
-    }
-    return true;
+    return step === 1 && allowed === 1;
   }
 
   private visitorActivities = new Map<string, {
@@ -742,6 +795,7 @@ export class WorldSim {
   private setWalk(agentId: string, a: SimAgent, path: NavPt[]) {
     this.leaveGate(agentId);
     a.doorwayYield = undefined;
+    a.corridorYield = undefined;
     a.walkPath = path;
     a.walkSeg = 0;
     a.walkT = 0;
@@ -1671,7 +1725,7 @@ export class WorldSim {
         const seg = a.walkPath[a.walkSeg];
         const next = a.walkPath[a.walkSeg + 1];
         if (!seg || !next) { this.handleArrival(agentId, a); break; }
-        if (this.yieldAtWorkspaceDoor(a, dt)) break;
+        if (this.yieldOnBus(a, next, dt) || this.yieldAtWorkspaceDoor(a, dt)) break;
         if (seg.gate && a.gateSeg !== a.walkSeg) {
           if (!this.passGate(agentId, seg.gate)) {
             const qi = Math.max(0, this.gateOf(seg.gate).waiting.indexOf(agentId));
