@@ -907,3 +907,20 @@ Pada Chromium WebGL dengan Intel UHD dan 54 model termuat, delapan uji terarah l
 | Sampel di dalam geometri padat | 0 | 0 |
 
 Seluruh 148 tes otomatis lulus. Pemeriksaan tipe dan build produksi Office Next juga lulus.
+
+### 10.23 F6 — Memori grid dan kamera Penjelajah
+
+Ukuran sel tetap 5 cm. Grid gabungan memakai dua bit per sel. Setiap zona menyimpan rentang sel terisi agar bisa dipanggang ulang ketika model berubah. Setelah 54 GLB dan seluruh 17 zona termuat, buffer grid yang dipertahankan berjumlah 97.308 byte, turun dari 5.034.240 byte. Dinding buram tetap mengungguli kaca saat lapisan bertumpuk. Pemanggangan ulang yang menghapus dinding mengembalikan sifat kaca di bawahnya.
+
+FPV meredam offset posisi mata dan rotasi. Goyang kepala menambahkan gerak vertikal hingga 2 cm dan lateral hingga 1 cm, dengan toggle HUD yang mengikuti preferensi pengurangan gerak. Jangkauan frustum bayangan Penjelajah memakai 14 m, dan target render turun ke 45 FPS setelah rata-rata biaya frame melebihi 20 ms selama tiga detik. TPV memakai FOV 60° dan avatar 50% transparan saat kamera lebih dekat dari 60 cm.
+
+Penyisiran Chromium WebGL pada Intel UHD (TGL GT2) memakai mode Hemat, viewport 800 × 514, dan rutinitas Sari, Bima, dan Fajar aktif. FPV dan TPV masing-masing menyelesaikan 18 segmen di 17 zona serta kembali ke Lobi tanpa mengulang perintah jalan. Tidak ada sampel pemain di geometri padat. Uji terarah juga memeriksa Fajar menepi saat akan masuk Access Hub dan melanjutkan jalan setelah pemain keluar ke Jalan Utama. Jarak minimum pada tick server dalam kedua uji terarah adalah 63,64 cm.
+
+| Intel UHD | FPV | TPV |
+|---|---:|---:|
+| FPS rata-rata saat diam di Lobi selama 6 detik | 33 | 33 |
+| FPS terendah pada jendela satu detik bergulir saat diam | 33 | 32 |
+| FPS terendah pada jendela satu detik penuh selama rute | 58 | 52 |
+| Jarak antarpusat terdekat pada tick server selama penyisiran | 50,39 cm | 75,67 cm |
+
+SwiftShader pada viewport yang sama mencatat rata-rata 1,17 FPS di FPV dan 1,00 FPS di TPV saat diam selama enam detik. Ini pengukuran backend WebGL berbasis CPU. Verifikasi ambang 30 FPS pada GPU fisik selain Intel UHD masih terbuka. Seluruh 150 tes otomatis, pemeriksaan tipe, dan build produksi Office Next lulus.

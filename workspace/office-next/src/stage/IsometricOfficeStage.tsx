@@ -152,7 +152,7 @@ interface IsometricOfficeStageProps {
   quality?: GraphicsQuality;
   /** F3: keadaan Mata Agen berubah (null = keluar; `away` = agen yang diikuti pulang). */
   onEyeInfo?: (info: EyeInfo | null, reason?: 'exit' | 'away') => void;
-  /** F3: head-bob kamera mata (toggle HUD "Goyang kepala"); tetap mati bila `prefers-reduced-motion`. */
+  /** Head-bob kamera orang pertama; tetap mati bila `prefers-reduced-motion`. */
   headBob?: boolean;
   /** F3: lapisan HUD milik App (panel Mata Agen & subtitle) di atas kanvas. */
   overlay?: React.ReactNode;
@@ -1629,7 +1629,8 @@ export function IsometricOfficeStage({
     const beaconTmp = new THREE.Vector3();
     const renderFrame = (dt: number) => {
       cam.update(dt);
-      eye.update(dt, { bob: headBobRef.current && !(motionQuery?.matches ?? false) });
+      const bob = headBobRef.current && !(motionQuery?.matches ?? false);
+      eye.update(dt, { bob });
       const dv = Math.round(eye.dim * 50) / 50;
       if (dv !== dimShown) {
         dimShown = dv;
@@ -1655,7 +1656,7 @@ export function IsometricOfficeStage({
         const hint = interactions.update(player, feedRef.current, nearbyAgents, globalTime);
         showInteractionHint(hint || (player.walkingToTap ? 'Menuju tujuan · Joystick untuk batal' :
           globalTime < tapFeedbackUntil ? 'Ketuk lantai yang bisa dijangkau' : ''));
-        player.update(dt, firstPersonRef.current, viewW / viewH);
+        player.update(dt, firstPersonRef.current, viewW / viewH, bob);
       }
       if (player) feedRef.current?.setVisitor(player.rig.group.position);
       const camera = player?.camera ?? cam.active();
@@ -1692,7 +1693,7 @@ export function IsometricOfficeStage({
       cam.focusPoint(focusTmp);
       if (player) focusTmp.copy(player.rig.group.position);
       lightPools.update(focusTmp, dt);
-      if (renderer.shadowMap.enabled) fitSunToView(camera, eye.viewing ? 14 : 45);
+      if (renderer.shadowMap.enabled) fitSunToView(camera, player || eye.viewing ? 14 : 45);
 
       // Gelombang 2: ruangan yang sedang didekati kamera langsung dimajukan antrean GLB-nya.
       promoteT -= dt;
@@ -1748,8 +1749,8 @@ export function IsometricOfficeStage({
     let renderPaused = true;
     const frameTimes: number[] = [];
     let frameMsAvg = 0;
-    /** F3: lama (dtk) frameMs rata-rata > 20 ms di mode mata → target turun ke 45 FPS. */
-    let eyeSlowS = 0;
+    /** Lama beban frame pejalan kaki > 20 ms sebelum target turun ke 45 FPS. */
+    let walkingSlowS = 0;
     let lastAnimNow = 0;
     /**
      * Kebijakan FPS (rencana §5): kamera bergerak = activeFps, diam = idleFps. Mode mata (Hemat): agen duduk
@@ -1761,7 +1762,7 @@ export function IsometricOfficeStage({
       // Sisakan margin satu jendela pengukuran saat frame mendekati ambang 30 FPS.
       const idleFps = player ? Math.max(33, spec.idleFps) : spec.idleFps;
       let fps: number = moving ? spec.activeFps : idleFps;
-      if (eye.active && fps > 45 && eyeSlowS >= 3) fps = 45;
+      if ((player || eye.active) && fps > 45 && walkingSlowS >= 3) fps = 45;
       return fps;
     };
     const animate = (now: number) => {
@@ -1825,7 +1826,7 @@ export function IsometricOfficeStage({
       frameMsAvg += (performance.now() - t0 - frameMsAvg) * 0.1;
       const since = lastAnimNow > 0 ? Math.min(0.25, (now - lastAnimNow) / 1000) : 0;
       lastAnimNow = now;
-      eyeSlowS = eye.active && frameMsAvg > 20 ? eyeSlowS + since : 0;
+      walkingSlowS = (player || eye.active) && frameMsAvg > 20 ? walkingSlowS + since : 0;
       frameTimes.push(now);
       while (frameTimes.length > 0 && frameTimes[0]! < now - 1000) frameTimes.shift();
     };
@@ -2040,7 +2041,8 @@ export function IsometricOfficeStage({
         collision: debugCollision,
         audio: () => audio?.debug() ?? [],
         collisionMap: () => ({
-          collision, zones, pending: dirtyRooms.size + Number(Boolean(baking)), spawn: lobby.spawnWorld(),
+          collision, zones, gridBytes: collision.gridBytes,
+          pending: dirtyRooms.size + Number(Boolean(baking)), spawn: lobby.spawnWorld(),
           tickDoors(dt: number, points: Pt[]) {
             lobby.update(dt, points);
             garden.update(globalTime, dt, points);

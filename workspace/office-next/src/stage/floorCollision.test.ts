@@ -31,6 +31,26 @@ describe('Tabrakan penjelajah', () => {
     expect(grid.clear(0, 0)).toBe(false);
   });
 
+  it('mempertahankan kaca saat pemanggangan ulang menghapus dinding yang menutupinya', () => {
+    const grid = new FloorCollision();
+    const emptyBytes = grid.gridBytes;
+    const glass = box(0, 0.9, 0, 0.01, 1.8, 3);
+    glass.material.transparent = true;
+    glass.material.opacity = 0.5;
+    const room = new THREE.Group();
+    room.add(box(0, 0.9, 0, 0.01, 1.8, 3));
+    const a = { x: -1, z: 0 }, b = { x: 1, z: 0 };
+    grid.bake(room);
+    grid.bake(glass);
+    expect(grid.gridBytes).toBeLessThan(emptyBytes + 1024);
+    expect(grid.clear(0, 0)).toBe(false);
+    expect(grid.opaqueBetween(a, b)).toBe(true);
+    room.clear();
+    grid.bake(room);
+    expect(grid.clear(0, 0)).toBe(false);
+    expect(grid.opaqueBetween(a, b)).toBe(false);
+  });
+
   it('menolak tamu satu kali per pendekatan dan membuka untuk agen atau pengunjung yang berhak', () => {
     const room = new THREE.Group();
     const options = { name: 'Akses', span: { xMin: -0.7, xMax: 0.7 }, wallZ: 0, sense: 1.45, parent: room };

@@ -22,13 +22,24 @@ it('menempatkan rig profil di karpet, menggerakkan pemain dan beralih ke soket m
     expect(player.rig.group.scale.y).toBe(profile.height);
     const eye = new THREE.Vector3();
     expect(player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye))).toBeGreaterThan(1);
+    player.update(0, true, 1);
+    const standingHeight = player.camera.position.y;
     expect(player.isActive(performance.now(), 1500)).toBe(false);
     keyboard.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }));
     expect(player.isActive(performance.now(), 1500)).toBe(true);
     player.update(0.1, true, 1);
     expect(player.camera.fov).toBe(70);
     expect(player.rig.group.position.z).toBeCloseTo(spawn.z - 0.14);
-    expect(player.camera.position.distanceTo(player.rig.eye.getWorldPosition(eye))).toBeLessThan(0.001);
+    expect(player.camera.position.y).toBeCloseTo(standingHeight);
+    const offsets: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      player.update(1 / 30, true, 1, true);
+      offsets.push(Math.abs(player.camera.position.y - standingHeight));
+    }
+    expect(Math.max(...offsets)).toBeGreaterThan(0.01);
+    expect(Math.max(...offsets)).toBeLessThanOrEqual(0.02);
+    player.update(0, true, 1, false);
+    expect(player.camera.position.y).toBeCloseTo(standingHeight);
     keyboard.dispatchEvent(new Event('blur'));
     expect(player.isActive(performance.now() + 1501, 1500)).toBe(false);
     const stopped = player.rig.group.position.clone();

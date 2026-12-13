@@ -192,6 +192,30 @@ describe('@office/world WorldSim (F2)', () => {
     expect(bima().z).toBeLessThan(7.4);
   });
 
+  it('agen yang berbelok masuk Access Hub menunggu pengunjung keluar ke Jalan Utama', () => {
+    const sim = new WorldSim({ agents: AGENTS, seed: 17, live: true });
+    for (const agent of AGENTS) sim.setStatus(agent.id, 'working');
+    sim.step(0.05);
+    sim.setStatus('fajar', 'idle');
+    expect(sim.debug.access('fajar')).toBe(true);
+    const fajar = () => sim.frame().agents.find(agent => agent.id === 'fajar')!;
+    let visitor = { x: 29, z: 6.7071 };
+    sim.setVisitors([visitor]);
+    for (let i = 0; i < 1600 && !fajar().gateWait; i++) sim.step(0.05);
+    expect(fajar()).toMatchObject({ gateWait: true, state: 'walk_to_errand' });
+    expect(fajar().x).toBeGreaterThan(29.7);
+
+    run(sim, 4, 0.05, () => {
+      const target = visitor.z > 6.2 ? { x: 29, z: Math.max(6.2, visitor.z - 0.08) }
+        : { x: Math.max(26, visitor.x - 0.08), z: 6.2 };
+      visitor = sim.acceptVisitor(visitor, target)!;
+      sim.setVisitors([visitor]);
+      expect(Math.hypot(fajar().x - visitor.x, fajar().z - visitor.z)).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    });
+    expect(visitor).toEqual({ x: 26, z: 6.2 });
+    expect(fajar().z).toBeGreaterThan(7.4);
+  });
+
   it('kursi pengunjung memakai okupansi yang sama dan tersedia lagi setelah dilepas', () => {
     const sim = new WorldSim({ agents: AGENTS, seed: 7, live: true });
     const approach = sim.spots.sofa[0]!.approach;

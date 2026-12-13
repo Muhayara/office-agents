@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AvatarConfig } from '@office/shared';
+import { BOB_X, BOB_Y } from '../camera/eyeCam';
 import type { FloorCollision } from '../floorCollision';
 import { type Pt, type Spot } from '../layout';
 import { detourExplorerRoute, nearOccupiedExplorerGoal } from './explorerRoute';
@@ -16,6 +17,8 @@ const TPV_FADE_DISTANCE = 0.6;
 export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: AvatarShared, canvas: HTMLCanvasElement, collision: FloorCollision, onFloorTap?: (x: number, y: number) => void) {
   const rig = new AvatarRig(config, {}, shared);
   rig.group.position.set(spawn.x, 0, spawn.z);
+  poseStand(rig);
+  const standingEye = rig.eye.getWorldPosition(new THREE.Vector3()).sub(rig.group.position);
   const camera = new THREE.PerspectiveCamera(TPV_FOV, 1, 0.05, 60);
   const nearMaterial = shared.material.clone();
   nearMaterial.transparent = true;
@@ -33,11 +36,15 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
   const keys = new Set<string>();
   const target = new THREE.Vector3();
   const forward = new THREE.Vector3();
+  const eyeOffset = new THREE.Vector3();
+  const smoothedEyeOffset = new THREE.Vector3();
+  const lastEyeRotation = new THREE.Quaternion();
   const boomForward = new THREE.Vector3();
   const desired = new THREE.Vector3();
   let boomDistance: number | undefined;
   let boomYaw = spawn.rotY, boomPitch = 0;
   let yaw = spawn.rotY, pitch = 0, phase = 0;
+  let followingEye = false, bobAmount = 0;
   let drag: number | null = null;
   let touch: { id: number; look: boolean; x: number; y: number; travel: number } | null = null;
   let stickX = 0, stickY = 0, blockedFor = 0;
@@ -135,7 +142,7 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
       if (!active) brewTime = 0;
       cup.visible = hasCoffee || (active && brewTime > 1.25);
     },
-    update(dt: number, firstPerson: boolean, aspect: number) {
+    update(dt: number, firstPerson: boolean, aspect: number, headBob = false) {
       const pos = rig.group.position;
       const f = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + stickY;
       const r = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + stickX;
@@ -192,6 +199,7 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
         }
       } else cancelRoute();
       const distance = Math.hypot(pos.x-oldX,pos.z-oldZ);
+      const walking = !seat && distance > 0.0001;
       if (distance > 0.001) lastActiveAt = performance.now();
       if (brewing) yaw = approachAngle(yaw, -Math.PI / 2, dt * 9);
       rig.group.rotation.y = yaw;
@@ -199,7 +207,7 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
       rig.setFirstPerson(firstPerson);
       phase += distance * 6;
       if (seat) poseSit(rig, seat.pose, sitting);
-      else if (distance > 0.0001) poseWalk(rig, phase);
+      else if (walking) poseWalk(rig, phase);
       else poseStand(rig);
       if (brewing) {
         brewTime += dt;
@@ -208,6 +216,21 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
         armFK(rig, 'L', -0.35 - reach * 0.45, 0.13, -0.65);
       } else if (cup.visible) armFK(rig, 'R', -0.45, 0.08, -0.95);
       rig.eye.getWorldPosition(target);
+      const followEye = firstPerson && !screen;
+      if (followEye) {
+        // Redam offset mata relatif terhadap badan agar posisi kamera tetap mengikuti avatar.
+        if (seat) eyeOffset.copy(target).sub(pos);
+        else eyeOffset.copy(standingEye).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+        if (!followingEye) smoothedEyeOffset.copy(eyeOffset);
+        const timeConstant = walking ? 0.12 : 0.08;
+        smoothedEyeOffset.lerp(eyeOffset, 1 - Math.exp(-dt / timeConstant));
+        target.copy(pos).add(smoothedEyeOffset);
+        bobAmount = headBob ? THREE.MathUtils.damp(bobAmount, Number(walking), 12, dt) : 0;
+        target.y += BOB_Y * Math.sin(2 * phase) * bobAmount;
+        const sway = BOB_X * Math.sin(phase) * bobAmount;
+        target.x -= Math.cos(yaw) * sway;
+        target.z += Math.sin(yaw) * sway;
+      } else bobAmount = 0;
       forward.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       camera.position.copy(target);
       let seatView = false;
@@ -291,6 +314,11 @@ export function spawnLobbyExplorer(config: AvatarConfig, spawn: Spot, shared: Av
       const fade = !firstPerson && camera.position.distanceToSquared(target) < TPV_FADE_DISTANCE ** 2;
       rig.mesh.material = fade ? nearMaterial : shared.material;
       if (!screen) camera.lookAt(seatView ? target : target.addScaledVector(forward, 0.8));
+      if (followEye && followingEye) {
+        camera.quaternion.slerp(lastEyeRotation, Math.exp(-dt / 0.15));
+      }
+      lastEyeRotation.copy(camera.quaternion);
+      followingEye = followEye;
       const fov = firstPerson ? FPV_FOV : TPV_FOV;
       if (camera.fov !== fov || camera.aspect !== aspect) {
         camera.fov = fov;

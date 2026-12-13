@@ -109,7 +109,7 @@ const FOCUS_ROOMS: ReadonlyArray<[StageRoom, string, string]> = [
   ['access', 'Digital Access Hub', 'Digital Access Hub'],
 ];
 
-/** F3: pilihan "Goyang kepala" (head-bob Mata Agen) disimpan per peramban. */
+/** Pilihan "Goyang kepala" disimpan per peramban. */
 const HEAD_BOB_KEY = 'office.headBob';
 function loadHeadBob(): boolean {
   try { return window.localStorage.getItem(HEAD_BOB_KEY) !== 'off'; } catch { return true; }
@@ -474,6 +474,8 @@ export function App() {
         <span>{player ? player.name : t('Memuat profil…', 'Loading profile…')}</span>
         <small className="explorer-desktop-controls">{t('WASD bergerak · Shift berlari · Seret untuk menoleh · E interaksi', 'WASD move · Shift sprint · Drag to look · E interact')}</small>
         <button className="explorer-desktop-controls" onClick={() => setFirstPerson((v) => !v)}>{t('Kamera', 'Camera')} {firstPerson ? 'FPV' : 'TPV'} (V)</button>
+        {firstPerson && <button aria-pressed={headBob && !reducedMotion} disabled={reducedMotion}
+          onClick={toggleHeadBob}>{t('Goyang kepala', 'Head bob')}</button>}
         {audioControls}
         <button onClick={() => setExploring(false)}>{t('Kembali ke kantor', 'Back to office')}</button>
       </header>}

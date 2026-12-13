@@ -20,7 +20,7 @@ import {
 import {
   AGENT_3D_POSITIONS, BOARDROOM_SEATS, COLLABPODS, COMMONS, CORRIDOR_BUS, DOOR_MUTEX_GAP_S, FOCUSPODS, GARDEN, LOUNGE,
   MEETING_DEPART_GAP_S, MEETING_GATHER_TIMEOUT_S, MEETING_PRESENT_S, MEETING_SEAT_ASSIGNMENT, MEETING_SESSION_S,
-  PANTRY, ROOM_MAIN, ROOM_PANTRY, STUDIO, WALK_SPEED, WALL_THICKNESS, WORKSHOP, type Pt, type Spot,
+  PANTRY, ROOM_ACCESS, ROOM_MAIN, ROOM_PANTRY, STUDIO, WALK_SPEED, WALL_THICKNESS, WORKSHOP, type Pt, type Spot,
 } from './layout';
 import { pathLength, segLen, type BuildingNav, type NavPt } from './navigation';
 import { COFFEE_SERVE_RANGE, INTERACTION_RANGE, visitorSeatAccess, visitorSeats, type VisitorActivity, type VisitorInteraction, type VisitorSeat } from './visitorInteractions';
@@ -482,21 +482,27 @@ export class WorldSim {
     return true;
   }
 
-  /** Lorong depan Pantry memisahkan jalur antrean kopi dari pemain yang menyeberangi ambang. */
-  private preparePantryYield(agent: SimAgent, next: NavPt) {
+  /** Kosongkan bukaan Pantry atau tikungan dari Jalan Utama menuju Access Hub. */
+  private prepareNorthDoorYield(agent: SimAgent, next: NavPt) {
     if (agent.doorwayYield || agent.corridorYield) return;
-    const { origin, halfZ, northDoor } = ROOM_PANTRY;
+    const access = Math.abs(agent.x - ROOM_ACCESS.origin.x) <= 0.62;
+    const { origin, halfZ, northDoor } = access ? ROOM_ACCESS : ROOM_PANTRY;
     const centerX = origin.x + (northDoor.xMin + northDoor.xMax) / 2;
     const wallZ = origin.z - halfZ + WALL_THICKNESS / 2;
     const dz = next.z - agent.z;
-    if (Math.abs(dz) < 0.05 || Math.abs(agent.x - centerX) > 0.62 || Math.abs(agent.z - wallZ) > 0.85) return;
-    const direction = Math.sign(dz);
+    if (Math.abs(agent.x - centerX) > 0.62) return;
+    if (access) {
+      const afterTurn = agent.walkPath[agent.walkSeg + 2];
+      const turningIntoHub = Math.abs(next.x - centerX) < 0.05 && afterTurn && afterTurn.z > wallZ;
+      if (!(dz >= 0.05 || turningIntoHub) || agent.z < CORRIDOR_BUS.origin.z - 0.05 || agent.z >= wallZ) return;
+    } else if (Math.abs(dz) < 0.05 || Math.abs(agent.z - wallZ) > 0.85) return;
+    const direction = access ? 1 : Math.sign(dz);
     const visitor = this.visitors.find(p => Math.abs(p.x - centerX) < 0.9
       && (p.z - agent.z) * direction > 0 && segLen(agent, p) < 1.4);
     if (!visitor) return;
     const inside = direction < 0;
-    const z = wallZ + (inside ? 1.02 : -1.02);
-    const approach = { x: Math.max(centerX - 0.36, Math.min(centerX + 0.36, agent.x)), z };
+    const z = access ? CORRIDOR_BUS.origin.z - 0.22 : wallZ + (inside ? 1.02 : -1.02);
+    const approach = { x: access ? agent.x : Math.max(centerX - 0.36, Math.min(centerX + 0.36, agent.x)), z };
     const pocket = [0.89, -0.89].map(dx => ({ x: centerX + dx, z })).find(p =>
       this.visitorFraction(approach, p) === 1 && [...this.agents.values()].every(other => other === agent || !other.vis
         || segLen(p, other.doorwayYield?.path[1] ?? other.corridorYield?.pocket ?? other) >= AVATAR_SEPARATION));
@@ -1748,7 +1754,7 @@ export class WorldSim {
         const seg = a.walkPath[a.walkSeg];
         const next = a.walkPath[a.walkSeg + 1];
         if (!seg || !next) { this.handleArrival(agentId, a); break; }
-        this.preparePantryYield(a, next);
+        this.prepareNorthDoorYield(a, next);
         if (this.yieldOnBus(a, next, dt) || this.yieldAtDoorway(a, dt)) break;
         if (seg.gate && a.gateSeg !== a.walkSeg) {
           if (!this.passGate(agentId, seg.gate)) {
